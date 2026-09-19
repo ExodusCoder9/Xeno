@@ -19,5 +19,6 @@ package com.xeno.client.common.render.entity;
 
 public interface XenoBufferWriter {
     boolean xeno$isEntityFormat();
+    boolean xeno$isGlyphFormat();
     long xeno$reserveVertices(int count);
 }
