@@ -36,9 +36,16 @@ public final class XenoDebugEntry implements DebugScreenEntry {
     public static final Identifier DEBUG_ENTRY_REDUCED = Identifier.fromNamespaceAndPath("xeno", "debug_reduced");
     public static final Identifier FPS_PERCENTILES = Identifier.fromNamespaceAndPath("xeno", "fps_percentiles");
 
+    private static final long REFRESH_INTERVAL_NANOS = 100_000_000L;
     private static volatile String version = "0.2.4";
 
     private final boolean verbose;
+    private long lastRefreshNanos;
+    private @Nullable String cachedVersion;
+    private @Nullable String cachedHeader;
+    private @Nullable String cachedLine1;
+    private @Nullable String cachedLine2;
+    private @Nullable String cachedLine3;
 
     public XenoDebugEntry(boolean verbose) {
         this.verbose = verbose;
@@ -65,42 +72,61 @@ public final class XenoDebugEntry implements DebugScreenEntry {
             @Nullable LevelChunk clientChunk,
             @Nullable LevelChunk serverChunk
     ) {
-        displayer.addToGroup(DEBUG_GROUP, String.format("%sXeno Renderer (%s)", getVersionColor(), version));
+        long now = System.nanoTime();
+        String currentVersion = version;
+        if (this.cachedHeader == null
+                || !currentVersion.equals(this.cachedVersion)
+                || (now - this.lastRefreshNanos) >= REFRESH_INTERVAL_NANOS) {
+            this.lastRefreshNanos = now;
+            this.cachedVersion = currentVersion;
+            this.cachedHeader = getVersionColor() + "Xeno Renderer (" + currentVersion + ")";
 
-        int scheduled = XenoChunkExecutorService.getScheduledJobCount();
-        int busy = XenoChunkExecutorService.getBusyThreadCount();
-        int total = XenoChunkExecutorService.getTotalThreadCount();
+            int scheduled = XenoChunkExecutorService.getScheduledJobCount();
+            int busy = XenoChunkExecutorService.getBusyThreadCount();
+            int total = XenoChunkExecutorService.getTotalThreadCount();
 
-        int unoccluded = XenoOcclusionCuller.INSTANCE.getUnoccludedCount();
-        long avgNanos = XenoOcclusionCuller.INSTANCE.getAveragePassNanos();
-        String cullState = XenoOcclusionCuller.INSTANCE.isWorkerBusy() ? "Running" : (avgNanos >= 0L ? "Done" : "Idle");
-        String avgDuration = avgNanos < 0L ? "?" : String.format(Locale.ROOT, "%.1fms", avgNanos / 1_000_000.0);
+            int unoccluded = XenoOcclusionCuller.INSTANCE.getUnoccludedCount();
+            long avgNanos = XenoOcclusionCuller.INSTANCE.getAveragePassNanos();
+            String cullState = XenoOcclusionCuller.INSTANCE.isWorkerBusy() ? "Running" : (avgNanos >= 0L ? "Done" : "Idle");
+            String avgDuration = avgNanos < 0L ? "?" : String.format(Locale.ROOT, "%.1fms", avgNanos / 1_000_000.0);
 
-        if (this.verbose) {
-            int busyPct = total > 0 ? (busy * 100) / total : 0;
-            displayer.addToGroup(DEBUG_GROUP, String.format(
-                    Locale.ROOT,
-                    "Chunk Builder: Schd=%02d | Busy=%02d (%03d%%) | Total=%02d",
-                    scheduled, busy, busyPct, total
-            ));
-            displayer.addToGroup(DEBUG_GROUP, String.format(
-                    Locale.ROOT,
-                    "AC: %s (avg %s) | Sections: %d",
-                    cullState, avgDuration, unoccluded
-            ));
-            int iboIndices = XenoChunkRenderer.SHARED_INDEX_BUFFER.indexCount();
-            long iboMib = XenoChunkRenderer.SHARED_INDEX_BUFFER.byteSize() / (1024L * 1024L);
-            displayer.addToGroup(DEBUG_GROUP, String.format(
-                    Locale.ROOT,
-                    "Shared IBO: %d indices (%d MiB)",
-                    iboIndices, iboMib
-            ));
-        } else {
-            displayer.addToGroup(DEBUG_GROUP, String.format(
-                    Locale.ROOT,
-                    "B: S%02d/B%02d/T%02d | Async Culling: %s (avg %s) | %d",
-                    scheduled, busy, total, cullState, avgDuration, unoccluded
-            ));
+            if (this.verbose) {
+                int busyPct = total > 0 ? (busy * 100) / total : 0;
+                this.cachedLine1 = String.format(
+                        Locale.ROOT,
+                        "Chunk Builder: Schd=%02d | Busy=%02d (%03d%%) | Total=%02d",
+                        scheduled, busy, busyPct, total
+                );
+                this.cachedLine2 = String.format(
+                        Locale.ROOT,
+                        "AC: %s (avg %s) | Sections: %d",
+                        cullState, avgDuration, unoccluded
+                );
+                int iboIndices = XenoChunkRenderer.SHARED_INDEX_BUFFER.indexCount();
+                long iboMib = XenoChunkRenderer.SHARED_INDEX_BUFFER.byteSize() / (1024L * 1024L);
+                this.cachedLine3 = String.format(
+                        Locale.ROOT,
+                        "Shared IBO: %d indices (%d MiB)",
+                        iboIndices, iboMib
+                );
+            } else {
+                this.cachedLine1 = String.format(
+                        Locale.ROOT,
+                        "B: S%02d/B%02d/T%02d | Async Culling: %s (avg %s) | %d",
+                        scheduled, busy, total, cullState, avgDuration, unoccluded
+                );
+                this.cachedLine2 = null;
+                this.cachedLine3 = null;
+            }
+        }
+
+        displayer.addToGroup(DEBUG_GROUP, this.cachedHeader);
+        displayer.addToGroup(DEBUG_GROUP, this.cachedLine1);
+        if (this.cachedLine2 != null) {
+            displayer.addToGroup(DEBUG_GROUP, this.cachedLine2);
+        }
+        if (this.cachedLine3 != null) {
+            displayer.addToGroup(DEBUG_GROUP, this.cachedLine3);
         }
     }
 

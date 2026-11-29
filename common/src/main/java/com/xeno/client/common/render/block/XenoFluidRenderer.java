@@ -141,8 +141,6 @@ public final class XenoFluidRenderer {
 
         FluidModel model = this.fluidModels.get(fluidState);
         XenoSectionLayerBuffer builder = output.getBuffer(model.layer());
-        builder.recordAnimatedSprite(model.stillMaterial().sprite());
-        builder.recordAnimatedSprite(model.flowingMaterial().sprite());
         var resolver = XenoColorRegistry.getResolver(blockState);
         int tintColor = resolver != null
             ? level.getBlockTint(pos, resolver)

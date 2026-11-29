@@ -20,7 +20,7 @@ package com.xeno.client.common.render.culling;
 public final class XenoDirectionalVisGraph {
     public static final long FULL_VISIBILITY_MASK = (1L << 36) - 1L;
     private static final int SECTION_VOLUME = 4096;
-    private static final int MIN_OPAQUE_TO_OCCLUDE = 256;
+    private static final int MIN_OPAQUE_TO_OCCLUDE = 64;
 
     private static final int STEP_X = 1;
     private static final int STEP_Z = 16;

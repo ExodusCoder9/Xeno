@@ -17,10 +17,32 @@
 
 package com.xeno.client.common.render.texture;
 
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import org.jspecify.annotations.Nullable;
 
 public interface XenoCompiledSectionMeshExtension {
-    void xeno$markAnimatedSpritesActive();
+    int @Nullable [] xeno$getFacingRanges(ChunkSectionLayer layer);
+
+    boolean xeno$ensureLayerSlice(int layerIdx, ChunkSectionLayer layer, SectionRenderDispatcher dispatcher);
+
+    @Nullable GpuBufferSlice xeno$getVertexSlice(int layerIdx);
+
+    @Nullable GpuBufferSlice xeno$getIndexSlice(int layerIdx);
+
+    @Nullable IndexType xeno$getIndexType(int layerIdx);
+
+    int xeno$getBaseVertex(int layerIdx);
+
+    int xeno$getFirstIndex(int layerIdx);
+
+    int xeno$getIndexCount(int layerIdx);
+
+    boolean xeno$hasCustomIndexBuffer(int layerIdx);
+
+    int xeno$getDrawGroupKey(int layerIdx);
 
     long xeno$getVisibilityMask();
 

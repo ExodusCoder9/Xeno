@@ -29,6 +29,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Map;
 
@@ -38,14 +39,74 @@ public abstract class XenoDebugScreenEntryListMixin {
     @Shadow
     private Map<Identifier, DebugScreenEntryStatus> allStatuses;
 
+    @Shadow
+    public abstract void rebuildCurrentList();
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void xeno$enableDebugEntriesOnInit(CallbackInfo ci) {
-        this.xeno$applyDefaults(false);
+        if (!this.allStatuses.containsKey(XenoDebugEntry.DEBUG_ENTRY_FULL)
+                && !this.allStatuses.containsKey(XenoDebugEntry.DEBUG_ENTRY_REDUCED)) {
+            this.xeno$applyDefaults(false);
+        }
     }
 
     @Inject(method = "resetToProfile", at = @At("TAIL"))
     private void xeno$enableDebugEntriesOnProfileReset(DebugScreenProfile profile, CallbackInfo ci) {
-        this.xeno$applyDefaults(profile != DebugScreenProfile.PERFORMANCE);
+        boolean full = profile != DebugScreenProfile.PERFORMANCE;
+        Identifier other = full ? XenoDebugEntry.DEBUG_ENTRY_REDUCED : XenoDebugEntry.DEBUG_ENTRY_FULL;
+        this.allStatuses.remove(other);
+        this.xeno$applyDefaults(full);
+    }
+
+    @Inject(method = "setStatus", at = @At("HEAD"))
+    private void xeno$enforceMutualExclusionOnSetStatus(
+            Identifier entry,
+            DebugScreenEntryStatus status,
+            CallbackInfo ci
+    ) {
+        if (status != DebugScreenEntryStatus.NEVER) {
+            this.xeno$disableOtherDebugEntry(entry);
+        }
+    }
+
+    @Inject(method = "toggleStatus", at = @At("RETURN"))
+    private void xeno$enforceMutualExclusionOnToggleStatus(
+            Identifier entry,
+            CallbackInfoReturnable<Boolean> cir
+    ) {
+        DebugScreenEntryStatus status = this.allStatuses.get(entry);
+        if (status != null && status != DebugScreenEntryStatus.NEVER && this.xeno$disableOtherDebugEntry(entry)) {
+            this.rebuildCurrentList();
+        }
+    }
+
+    @Inject(method = "rebuildCurrentList", at = @At("HEAD"))
+    private void xeno$dedupeDebugEntriesBeforeRebuild(CallbackInfo ci) {
+        DebugScreenEntryStatus full = this.allStatuses.get(XenoDebugEntry.DEBUG_ENTRY_FULL);
+        DebugScreenEntryStatus reduced = this.allStatuses.get(XenoDebugEntry.DEBUG_ENTRY_REDUCED);
+        if (full != null && full != DebugScreenEntryStatus.NEVER
+                && reduced != null && reduced != DebugScreenEntryStatus.NEVER) {
+            this.allStatuses.put(XenoDebugEntry.DEBUG_ENTRY_REDUCED, DebugScreenEntryStatus.NEVER);
+        }
+    }
+
+    @Unique
+    private boolean xeno$disableOtherDebugEntry(Identifier enabledEntry) {
+        Identifier other = null;
+        if (XenoDebugEntry.DEBUG_ENTRY_FULL.equals(enabledEntry)) {
+            other = XenoDebugEntry.DEBUG_ENTRY_REDUCED;
+        } else if (XenoDebugEntry.DEBUG_ENTRY_REDUCED.equals(enabledEntry)) {
+            other = XenoDebugEntry.DEBUG_ENTRY_FULL;
+        }
+        if (other == null) {
+            return false;
+        }
+        DebugScreenEntryStatus otherStatus = this.allStatuses.get(other);
+        if (otherStatus != null && otherStatus != DebugScreenEntryStatus.NEVER) {
+            this.allStatuses.put(other, DebugScreenEntryStatus.NEVER);
+            return true;
+        }
+        return false;
     }
 
     @Unique

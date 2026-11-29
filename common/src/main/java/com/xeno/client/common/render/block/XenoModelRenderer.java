@@ -43,6 +43,7 @@ public final class XenoModelRenderer {
     private static final Direction[] DIRECTIONS = Direction.values();
 
     private final XenoQuadLighter lighter;
+    private final XenoLightDataCache lightDataCache;
     private final boolean ambientOcclusion;
     private final boolean cull;
     private final BlockColors blockColors;
@@ -60,6 +61,7 @@ public final class XenoModelRenderer {
 
     public XenoModelRenderer(boolean ambientOcclusion, boolean cull, BlockColors blockColors, XenoLightDataCache lightDataCache) {
         this.lighter = new XenoQuadLighter(lightDataCache);
+        this.lightDataCache = lightDataCache;
         this.ambientOcclusion = ambientOcclusion;
         this.cull = cull;
         this.blockColors = blockColors;
@@ -236,7 +238,7 @@ public final class XenoModelRenderer {
         if (!this.cull) {
             return true;
         }
-        BlockState neighborState = level.getBlockState(neighborPos);
+        BlockState neighborState = this.lightDataCache.getState(level, neighborPos);
         return Block.shouldRenderFace(state, neighborState, direction);
     }
 

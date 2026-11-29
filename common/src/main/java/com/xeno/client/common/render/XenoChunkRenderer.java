@@ -51,28 +51,14 @@ public final class XenoChunkRenderer {
         );
     }
 
-    private static final java.util.function.Supplier<String>[] LAYER_DEBUG_GROUPS;
-    private static final java.util.function.Supplier<String>[][] OIT_DEBUG_GROUPS;
     private static final java.util.function.Supplier<String>[] OIT_PASS_NAMES;
 
     static {
-        ChunkSectionLayer[] layers = ChunkSectionLayer.values();
-        LAYER_DEBUG_GROUPS = new java.util.function.Supplier[layers.length];
-        for (int i = 0; i < layers.length; i++) {
-            String label = "Xeno terrain layer: " + layers[i].label();
-            LAYER_DEBUG_GROUPS[i] = () -> label;
-        }
-
         OitStage[] stages = OitStage.values();
-        OIT_DEBUG_GROUPS = new java.util.function.Supplier[stages.length][layers.length];
         OIT_PASS_NAMES = new java.util.function.Supplier[stages.length];
         for (int s = 0; s < stages.length; s++) {
             String passLabel = "Xeno terrain OIT: " + stages[s].name();
             OIT_PASS_NAMES[s] = () -> passLabel;
-            for (int l = 0; l < layers.length; l++) {
-                String label = "Xeno OIT terrain layer: " + layers[l].label() + " (" + stages[s].name() + ")";
-                OIT_DEBUG_GROUPS[s][l] = () -> label;
-            }
         }
     }
 
@@ -103,11 +89,9 @@ public final class XenoChunkRenderer {
         renderPass.setUniform("Sampler2", lightmap, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 
         for (ChunkSectionLayer layer : group.layers()) {
-            renderPass.pushDebugGroup(LAYER_DEBUG_GROUPS[layer.ordinal()]);
             RenderPipeline normalPipeline = XenoRenderPipelines.getPipeline(layer, renderWireframeTerrain, false);
             RenderPipeline multiDrawPipeline = XenoRenderPipelines.getPipeline(layer, renderWireframeTerrain, true);
             renderInvoker.render(layer, renderPass, defaultIndexBuffer, defaultIndexType, normalPipeline, multiDrawPipeline);
-            renderPass.popDebugGroup();
         }
     }
 
@@ -135,11 +119,8 @@ public final class XenoChunkRenderer {
             RenderPipeline normalPipeline = XenoRenderPipelines.getOitPipeline(stage, false);
             RenderPipeline multiDrawPipeline = XenoRenderPipelines.getOitPipeline(stage, true);
 
-            int stageOrdinal = stage.ordinal();
             for (ChunkSectionLayer layer : ChunkSectionLayerGroup.TRANSLUCENT.layers()) {
-                renderPass.pushDebugGroup(OIT_DEBUG_GROUPS[stageOrdinal][layer.ordinal()]);
                 renderInvoker.render(layer, renderPass, defaultIndexBuffer, defaultIndexType, normalPipeline, multiDrawPipeline);
-                renderPass.popDebugGroup();
             }
         }
     }

@@ -18,8 +18,8 @@
 package com.xeno.client.mixin;
 
 import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -27,7 +27,7 @@ import org.spongepowered.asm.mixin.Unique;
 @Mixin(SectionCompiler.Results.class)
 public abstract class XenoSectionResultsMixin implements XenoSectionResultsExtension {
     @Unique
-    private TextureAtlasSprite @Nullable [] xeno$animatedSprites;
+    private int @Nullable [] @Nullable [] xeno$facingRanges;
 
     @Unique
     private long @Nullable [] xeno$directionalMasks;
@@ -42,13 +42,19 @@ public abstract class XenoSectionResultsMixin implements XenoSectionResultsExten
     private float xeno$maxX, xeno$maxY, xeno$maxZ;
 
     @Override
-    public TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites() {
-        return this.xeno$animatedSprites;
+    public int @Nullable [] xeno$getFacingRanges(ChunkSectionLayer layer) {
+        return this.xeno$facingRanges != null ? this.xeno$facingRanges[layer.ordinal()] : null;
     }
 
     @Override
-    public void xeno$setAnimatedSprites(TextureAtlasSprite @Nullable [] sprites) {
-        this.xeno$animatedSprites = sprites;
+    public void xeno$setFacingRanges(ChunkSectionLayer layer, int @Nullable [] ranges) {
+        if (ranges == null) {
+            return;
+        }
+        if (this.xeno$facingRanges == null) {
+            this.xeno$facingRanges = new int[ChunkSectionLayer.values().length][];
+        }
+        this.xeno$facingRanges[layer.ordinal()] = ranges;
     }
 
     @Override

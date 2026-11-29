@@ -59,6 +59,7 @@ public final class XenoOctreeForest {
     private int ctxCamBlockX;
     private int ctxCamBlockY;
     private int ctxCamBlockZ;
+    private float ctxMaxDistSq;
     private RenderSection[] ctxGridSections;
     private @Nullable List<RenderSection> ctxOutVisible;
     private @Nullable List<RenderSection> ctxOutNearby;
@@ -236,9 +237,11 @@ public final class XenoOctreeForest {
         }
         this.ctxFrustum = frustum;
         this.ctxBf = bf;
-        this.ctxBfCamX = bf != null ? (float) bf.getCamX() : 0.0f;
-        this.ctxBfCamY = bf != null ? (float) bf.getCamY() : 0.0f;
-        this.ctxBfCamZ = bf != null ? (float) bf.getCamZ() : 0.0f;
+        this.ctxBfCamX = bf != null ? (float) bf.getCamX() : camBlockX + 0.5f;
+        this.ctxBfCamY = bf != null ? (float) bf.getCamY() : camBlockY + 0.5f;
+        this.ctxBfCamZ = bf != null ? (float) bf.getCamZ() : camBlockZ + 0.5f;
+        float maxDist = this.grid.viewDistance() * 16.0f + 14.0f;
+        this.ctxMaxDistSq = maxDist * maxDist;
         this.ctxCamBlockX = camBlockX;
         this.ctxCamBlockY = camBlockY;
         this.ctxCamBlockZ = camBlockZ;
@@ -326,25 +329,19 @@ public final class XenoOctreeForest {
                 return false;
             }
             this.leaves[word] = prev | bit;
+            if (prev == 0L) {
+                int midIdx = word >>> 6;
+                long midBit = 1L << (word & 63);
+                long prevMid = this.mid[midIdx];
+                this.mid[midIdx] = prevMid | midBit;
+                if (prevMid == 0L) {
+                    this.top |= 1L << midIdx;
+                }
+            }
             return true;
         }
 
         void prepare() {
-            long topMask = 0L;
-            for (int i = 0; i < 64; i++) {
-                long midMask = 0L;
-                int base = i << 6;
-                for (int j = 0; j < 64; j++) {
-                    if (this.leaves[base + j] != 0L) {
-                        midMask |= 1L << j;
-                    }
-                }
-                this.mid[i] = midMask;
-                if (midMask != 0L) {
-                    topMask |= 1L << i;
-                }
-            }
-            this.top = topMask;
         }
 
         void traverse(int camSecX, int camSecY, int camSecZ) {
@@ -355,17 +352,20 @@ public final class XenoOctreeForest {
             XenoBranchlessFrustum bf = XenoOctreeForest.this.ctxBf;
             boolean tileVisible = true;
             boolean insideFrustum = false;
-            double minX = this.originSecX << 4;
-            double minY = this.originSecY << 4;
-            double minZ = this.originSecZ << 4;
             if (bf != null) {
-                int vis = bf.cubeInFrustum(minX, minY, minZ, minX + 1024.0, minY + 1024.0, minZ + 1024.0);
+                float relMinX = (this.originSecX << 4) - XenoOctreeForest.this.ctxBfCamX;
+                float relMinY = (this.originSecY << 4) - XenoOctreeForest.this.ctxBfCamY;
+                float relMinZ = (this.originSecZ << 4) - XenoOctreeForest.this.ctxBfCamZ;
+                int vis = bf.cubeInFrustumRel(relMinX + 512.0f, relMinY + 512.0f, relMinZ + 512.0f, 512.0f);
                 if (vis == XenoBranchlessFrustum.OUTSIDE) {
                     tileVisible = false;
                 } else {
                     insideFrustum = vis == XenoBranchlessFrustum.INSIDE;
                 }
             } else {
+                double minX = this.originSecX << 4;
+                double minY = this.originSecY << 4;
+                double minZ = this.originSecZ << 4;
                 tileVisible = XenoOctreeForest.this.ctxFrustum.isVisible(new AABB(minX, minY, minZ, minX + 1024.0, minY + 1024.0, minZ + 1024.0));
             }
             if (!tileVisible) {
@@ -415,6 +415,34 @@ public final class XenoOctreeForest {
                 RenderSection[] gridSections = XenoOctreeForest.this.ctxGridSections;
                 int centerSecX = XenoOctreeForest.this.centerSecX;
                 int centerSecZ = XenoOctreeForest.this.centerSecZ;
+                int vd = grid.viewDistance();
+                int gridSizeXZ = grid.gridSizeXZ();
+                int gridSizeY = grid.gridSizeY();
+                int strideZ = gridSizeY * gridSizeXZ;
+                int minGridY = grid.minSectionY();
+                int maxGridY = grid.maxSectionY();
+                int minGridX = centerSecX - vd;
+                int maxGridX = centerSecX + vd;
+                int minGridZ = centerSecZ - vd;
+                int maxGridZ = centerSecZ + vd;
+
+                int baseWorldX = this.originSecX + baseX;
+                int baseWorldY = this.originSecY + baseY;
+                int baseWorldZ = this.originSecZ + baseZ;
+                int modX0 = Math.floorMod(baseWorldX, gridSizeXZ);
+                int modX1 = modX0 + 1 == gridSizeXZ ? 0 : modX0 + 1;
+                int modZ0 = Math.floorMod(baseWorldZ, gridSizeXZ);
+                int modZ1 = modZ0 + 1 == gridSizeXZ ? 0 : modZ0 + 1;
+                int yOff0 = baseWorldY - minGridY;
+                int yOff1 = yOff0 + 1;
+
+                boolean x0Ok = baseWorldX >= minGridX && baseWorldX <= maxGridX;
+                boolean x1Ok = baseWorldX + 1 >= minGridX && baseWorldX + 1 <= maxGridX;
+                boolean y0Ok = baseWorldY >= minGridY && baseWorldY <= maxGridY;
+                boolean y1Ok = baseWorldY + 1 >= minGridY && baseWorldY + 1 <= maxGridY;
+                boolean z0Ok = baseWorldZ >= minGridZ && baseWorldZ <= maxGridZ;
+                boolean z1Ok = baseWorldZ + 1 >= minGridZ && baseWorldZ + 1 <= maxGridZ;
+
                 XenoBranchlessFrustum bf = XenoOctreeForest.this.ctxBf;
                 Frustum frustum = XenoOctreeForest.this.ctxFrustum;
                 float bfCamX = XenoOctreeForest.this.ctxBfCamX;
@@ -423,6 +451,7 @@ public final class XenoOctreeForest {
                 int camBlockX = XenoOctreeForest.this.ctxCamBlockX;
                 int camBlockY = XenoOctreeForest.this.ctxCamBlockY;
                 int camBlockZ = XenoOctreeForest.this.ctxCamBlockZ;
+                float maxDistSq = XenoOctreeForest.this.ctxMaxDistSq;
                 List<RenderSection> outVisible = XenoOctreeForest.this.ctxOutVisible;
                 List<RenderSection> outNearby = XenoOctreeForest.this.ctxOutNearby;
 
@@ -431,13 +460,16 @@ public final class XenoOctreeForest {
                     if ((leafMask & (1 << octant)) == 0) {
                         continue;
                     }
-                    int worldSecX = this.originSecX + baseX + (octant & 1);
-                    int worldSecY = this.originSecY + baseY + ((octant >>> 1) & 1);
-                    int worldSecZ = this.originSecZ + baseZ + ((octant >>> 2) & 1);
-                    int idx = grid.indexFor(worldSecX, worldSecY, worldSecZ, centerSecX, centerSecZ);
-                    if (idx < 0) {
+                    int oxBit = octant & 1;
+                    int oyBit = (octant >>> 1) & 1;
+                    int ozBit = (octant >>> 2) & 1;
+                    if (!(oxBit == 0 ? x0Ok : x1Ok) || !(oyBit == 0 ? y0Ok : y1Ok) || !(ozBit == 0 ? z0Ok : z1Ok)) {
                         continue;
                     }
+                    int worldSecX = baseWorldX + oxBit;
+                    int worldSecY = baseWorldY + oyBit;
+                    int worldSecZ = baseWorldZ + ozBit;
+                    int idx = (ozBit == 0 ? modZ0 : modZ1) * strideZ + (oyBit == 0 ? yOff0 : yOff1) * gridSizeXZ + (oxBit == 0 ? modX0 : modX1);
                     RenderSection section = gridSections[idx];
                     if (section == null || section.getSectionNode() != SectionPos.asLong(worldSecX, worldSecY, worldSecZ)) {
                         continue;
@@ -447,6 +479,13 @@ public final class XenoOctreeForest {
                     int ox = origin.getX();
                     int oy = origin.getY();
                     int oz = origin.getZ();
+
+                    float rdx = ox + 8.0f - bfCamX;
+                    float rdy = oy + 8.0f - bfCamY;
+                    float rdz = oz + 8.0f - bfCamZ;
+                    if (rdx * rdx + rdy * rdy + rdz * rdz > maxDistSq) {
+                        continue;
+                    }
 
                     if (!parentInside) {
                         boolean visible;
@@ -510,14 +549,21 @@ public final class XenoOctreeForest {
 
                 boolean childInside = parentInside;
                 if (!childInside) {
-                    double minX = (this.originSecX + childSecX) << 4;
-                    double minY = (this.originSecY + childSecY) << 4;
-                    double minZ = (this.originSecZ + childSecZ) << 4;
-                    int vis = bf != null
-                            ? bf.cubeInFrustum(minX, minY, minZ, minX + childBlockSize, minY + childBlockSize, minZ + childBlockSize)
-                            : (frustum.isVisible(new AABB(minX, minY, minZ, minX + childBlockSize, minY + childBlockSize, minZ + childBlockSize))
-                            ? XenoBranchlessFrustum.INTERSECT
-                            : XenoBranchlessFrustum.OUTSIDE);
+                    int vis;
+                    if (bf != null) {
+                        float half = childBlockSize * 0.5f;
+                        float rcx = ((this.originSecX + childSecX) << 4) - XenoOctreeForest.this.ctxBfCamX + half;
+                        float rcy = ((this.originSecY + childSecY) << 4) - XenoOctreeForest.this.ctxBfCamY + half;
+                        float rcz = ((this.originSecZ + childSecZ) << 4) - XenoOctreeForest.this.ctxBfCamZ + half;
+                        vis = bf.cubeInFrustumRel(rcx, rcy, rcz, half);
+                    } else {
+                        double minX = (this.originSecX + childSecX) << 4;
+                        double minY = (this.originSecY + childSecY) << 4;
+                        double minZ = (this.originSecZ + childSecZ) << 4;
+                        vis = frustum.isVisible(new AABB(minX, minY, minZ, minX + childBlockSize, minY + childBlockSize, minZ + childBlockSize))
+                                ? XenoBranchlessFrustum.INTERSECT
+                                : XenoBranchlessFrustum.OUTSIDE;
+                    }
                     if (vis == XenoBranchlessFrustum.OUTSIDE) {
                         continue;
                     }

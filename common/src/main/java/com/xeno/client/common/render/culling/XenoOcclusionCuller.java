@@ -24,7 +24,9 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.RotatingSectionStorage;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
@@ -49,10 +51,10 @@ import java.util.concurrent.locks.LockSupport;
 
 public final class XenoOcclusionCuller {
     private static final long FULL_VISIBILITY_MASK = XenoDirectionalVisGraph.FULL_VISIBILITY_MASK;
-    private static final double SECTION_HALF_DIAGONAL = Math.sqrt(192.0);
-    private static final double RAY_STEP_DIVISOR = SECTION_HALF_DIAGONAL * 2.0;
-    private static final int RAY_TEST_MAX_STEPS = 8;
-    private static final double RAY_MIN_DIST_SQ = 64.0 * 64.0;
+    private static final double SECTION_HALF_EXTENT = 8.0;
+    private static final double RAY_STEP_DIVISOR = 16.0;
+    private static final int RAY_TEST_MAX_STEPS = 12;
+    private static final double RAY_MIN_DIST_SQ = 32.0 * 32.0;
     private static final float WIDE_ANGLE_MARGIN = 32.0f;
     private static final int NEARBY_PADDING = 32;
     private static final int IDLE_SPIN_COUNT = 128;
@@ -165,6 +167,7 @@ public final class XenoOcclusionCuller {
     }
 
     private final AtomicLong worldGeneration = new AtomicLong(0L);
+    private final AtomicLong clearGeneration = new AtomicLong(0L);
     private final AtomicLong requestSeq = new AtomicLong(0L);
     private final AtomicLong fullRequestSeq = new AtomicLong(0L);
     private final AtomicLong validLocalFromSeq = new AtomicLong(0L);
@@ -179,6 +182,7 @@ public final class XenoOcclusionCuller {
     private volatile @Nullable CullSnapshot activeLocalSnapshot;
     private volatile @Nullable XenoOctreeForest renderThreadReadingForest;
     private @Nullable XenoOctreeForest frameEntityForest;
+    private @Nullable ClientLevel lastResetLevel;
     private volatile boolean pendingWorldClear;
     private volatile boolean syncFallbackActive;
     private volatile boolean workerBusy;
@@ -247,21 +251,31 @@ public final class XenoOcclusionCuller {
     }
 
     public void reset(@Nullable ViewArea viewArea, @Nullable RotatingSectionStorage<RenderSection> storage) {
-        this.worldGeneration.incrementAndGet();
+        long gen = this.worldGeneration.incrementAndGet();
         this.latestRequest.set(null);
         this.activeWideSnapshot = null;
         this.activeLocalSnapshot = null;
         this.frameEntityForest = null;
         this.renderThreadReadingForest = null;
-        this.pendingWorldClear = true;
-        this.chunkDeltaQueue.clear();
         this.propagationQueue.clear();
         this.loadedExpectedQueue.clear();
         this.needsFrustumUpdate.set(true);
 
         if (viewArea == null || storage == null) {
+            this.lastResetLevel = null;
+            this.clearGeneration.set(gen);
+            this.pendingWorldClear = true;
+            this.chunkDeltaQueue.clear();
             this.activeGrid = null;
             return;
+        }
+
+        ClientLevel currentLevel = Minecraft.getInstance().level;
+        if (currentLevel != this.lastResetLevel) {
+            this.lastResetLevel = currentLevel;
+            this.clearGeneration.set(gen);
+            this.pendingWorldClear = true;
+            this.chunkDeltaQueue.clear();
         }
 
         int total = storage.size();
@@ -608,9 +622,10 @@ public final class XenoOcclusionCuller {
 
         boolean requiresFull = false;
         int gridSizeXZ = grid != null ? grid.gridSizeXZ() : 0;
+        long minValidGen = this.clearGeneration.get();
         ChunkDelta delta;
         while ((delta = this.chunkDeltaQueue.poll()) != null) {
-            if (delta.generation() != expectedGen) {
+            if (delta.generation() < minValidGen) {
                 continue;
             }
             if (delta.addedLoaded() != null) {
@@ -781,7 +796,9 @@ public final class XenoOcclusionCuller {
 
         this.ensureWorkerCapacity(totalSections, gridCols);
 
-        if (this.workerGraphCenterSecX != req.centerSecX() || this.workerGraphCenterSecZ != req.centerSecZ()) {
+        if (this.workerGraphGeneration != req.generation()
+                || this.workerGraphCenterSecX != req.centerSecX()
+                || this.workerGraphCenterSecZ != req.centerSecZ()) {
             this.advanceGridStateEpoch(totalSections, gridCols);
         }
 
@@ -1267,7 +1284,7 @@ public final class XenoOcclusionCuller {
                 boolean localVisible = false;
                 if (pendingLocal != 0) {
                     localVisible = true;
-                    if (smartCull && !nearCam && !isEmptyChunkSection && this.isRayBlockedStepped(secX, secY, secZ, camX, camY, camZ, minSectionY, maxSectionY, centerSecX, centerSecZ, grid, lEpoch)) {
+                    if (smartCull && !nearCam && !isEmptyChunkSection && this.isRayBlockedStepped(secX, secY, secZ, camX, camY, camZ, minSectionY, maxSectionY, minGridX, maxGridX, minGridZ, maxGridZ, gridSizeXZ, strideZ, lEpoch)) {
                         localVisible = false;
                     }
                     if (localVisible) {
@@ -1275,7 +1292,10 @@ public final class XenoOcclusionCuller {
                     }
                 }
 
-                if (!isEmptyChunkSection) {
+                SectionMesh mesh = section.getSectionMesh();
+                boolean isEmpty = isEmptyChunkSection || mesh == CompiledSectionMesh.EMPTY;
+                boolean isUncompiled = !isEmpty && mesh == CompiledSectionMesh.UNCOMPILED;
+                if (!isEmpty) {
                     if (pendingWide != 0 && this.wideEmittedEpoch[curIdx] != wEpoch) {
                         this.wideEmittedEpoch[curIdx] = wEpoch;
                         this.wideEmittedIndices[this.wideEmittedCount++] = curIdx;
@@ -1285,9 +1305,6 @@ public final class XenoOcclusionCuller {
                         this.localEmittedIndices[this.localEmittedCount++] = curIdx;
                     }
                 }
-                SectionMesh mesh = section.getSectionMesh();
-                boolean isEmpty = isEmptyChunkSection || mesh == CompiledSectionMesh.EMPTY;
-                boolean isUncompiled = !isEmpty && mesh == CompiledSectionMesh.UNCOMPILED;
                 long[] dirMasks = null;
                 long fallbackOrSingleMask = 0L;
                 long maskUnion;
@@ -1325,11 +1342,23 @@ public final class XenoOcclusionCuller {
                     absDz = Math.abs(camZ - ((secZ << 4) + 8.0));
                 }
 
+                long sharedBaseMask = 0L;
+                boolean hasSharedBaseMask = false;
+                if (smartCull && !isEmpty && !isUncompiled && pendingWide != 0 && localVisible
+                        && Math.abs(secX - camSecX) > 1 && Math.abs(secY - camSecY) > 1 && Math.abs(secZ - camSecZ) > 1) {
+                    sharedBaseMask = dirMasks != null
+                            ? this.combineOctantMasks(dirMasks, secX, secY, secZ, camSecX, camSecY, camSecZ, camX, camY, camZ, false)
+                            : fallbackOrSingleMask;
+                    hasSharedBaseMask = true;
+                }
+
                 int outgoingWide = 0;
                 if (pendingWide != 0) {
                     outgoingWide = !smartCull
                             ? 0x3F
-                            : this.computeOutgoingMask(isUncompiled, isEmpty, dirMasks, fallbackOrSingleMask, pendingWide, secX, secY, secZ, camSecX, camSecY, camSecZ, camX, camY, camZ, absDx, absDy, absDz, true);
+                            : (hasSharedBaseMask && (pendingWide & 0x40) == 0
+                            ? filterOutgoingFromVisMask(sharedBaseMask & computeAngleMask(absDx, absDy, absDz, true), pendingWide)
+                            : this.computeOutgoingMask(isUncompiled, isEmpty, dirMasks, fallbackOrSingleMask, pendingWide, secX, secY, secZ, camSecX, camSecY, camSecZ, camX, camY, camZ, absDx, absDy, absDz, true));
                     outgoingWide &= getOutwardDirectionsWide(secX, secY, secZ, camSecX, camSecY, camSecZ);
                 }
 
@@ -1337,7 +1366,9 @@ public final class XenoOcclusionCuller {
                 if (localVisible) {
                     outgoingLocal = !smartCull
                             ? 0x3F
-                            : this.computeOutgoingMask(isUncompiled, isEmpty, dirMasks, fallbackOrSingleMask, pendingLocal, secX, secY, secZ, camSecX, camSecY, camSecZ, camX, camY, camZ, absDx, absDy, absDz, false);
+                            : (hasSharedBaseMask && (pendingLocal & 0x40) == 0
+                            ? filterOutgoingFromVisMask(sharedBaseMask & computeAngleMask(absDx, absDy, absDz, false), pendingLocal)
+                            : this.computeOutgoingMask(isUncompiled, isEmpty, dirMasks, fallbackOrSingleMask, pendingLocal, secX, secY, secZ, camSecX, camSecY, camSecZ, camX, camY, camZ, absDx, absDy, absDz, false));
                     outgoingLocal &= getOutwardDirectionsLocal(secX, secY, secZ, camSecX, camSecY, camSecZ);
                 }
 
@@ -1676,6 +1707,17 @@ public final class XenoOcclusionCuller {
         return dirs;
     }
 
+    private static int filterOutgoingFromVisMask(long visMask, byte pendingInDirs) {
+        int inBits = pendingInDirs & 0x3F;
+        int outgoing = 0;
+        for (int exit = 0; exit < 6; exit++) {
+            if (((visMask >>> (exit * 6)) & inBits) != 0L) {
+                outgoing |= 1 << exit;
+            }
+        }
+        return outgoing;
+    }
+
     private boolean isRayBlockedStepped(
             int secX,
             int secY,
@@ -1685,9 +1727,12 @@ public final class XenoOcclusionCuller {
             double camZ,
             int minSectionY,
             int maxSectionY,
-            int centerSecX,
-            int centerSecZ,
-            GridLayout grid,
+            int minGridX,
+            int maxGridX,
+            int minGridZ,
+            int maxGridZ,
+            int gridSizeXZ,
+            int strideZ,
             int lEpoch
     ) {
         double x = (secX << 4) + 8.0;
@@ -1724,24 +1769,24 @@ public final class XenoOcclusionCuller {
             int rx = Mth.floor(x) >> 4;
             int rz = Mth.floor(z) >> 4;
 
-            if (this.hasPortalAt(rx, ry, rz, centerSecX, centerSecZ, grid, lEpoch)) {
+            if (this.hasPortalAtFast(rx, ry, rz, minSectionY, minGridX, maxGridX, minGridZ, maxGridZ, gridSizeXZ, strideZ, lEpoch)) {
                 continue;
             }
 
-            double radius = SECTION_HALF_DIAGONAL * ((steps - i) * invSteps);
+            double radius = SECTION_HALF_EXTENT * ((steps - i) * invSteps);
             boolean hasPath = false;
-            for (int corner = 0; corner < 8; corner++) {
-                double cx = x + ((corner & 1) == 0 ? -radius : radius);
-                double cy = y + ((corner & 2) == 0 ? -radius : radius);
-                double cz = z + ((corner & 4) == 0 ? -radius : radius);
-                int cry = Mth.floor(cy) >> 4;
+            for (int corner = 0; corner < 4; corner++) {
+                double sx = (corner & 1) == 0 ? -radius : radius;
+                double sy = (corner & 2) == 0 ? -radius : radius;
+                double sz = (((corner & 1) ^ (corner >>> 1)) == 0) ? -radius : radius;
+                int cry = Mth.floor(y + sy) >> 4;
                 if (cry < minSectionY || cry > maxSectionY) {
                     hasPath = true;
                     break;
                 }
-                int crx = Mth.floor(cx) >> 4;
-                int crz = Mth.floor(cz) >> 4;
-                if (this.hasPortalAt(crx, cry, crz, centerSecX, centerSecZ, grid, lEpoch)) {
+                int crx = Mth.floor(x + sx) >> 4;
+                int crz = Mth.floor(z + sz) >> 4;
+                if (this.hasPortalAtFast(crx, cry, crz, minSectionY, minGridX, maxGridX, minGridZ, maxGridZ, gridSizeXZ, strideZ, lEpoch)) {
                     hasPath = true;
                     break;
                 }
@@ -1753,17 +1798,28 @@ public final class XenoOcclusionCuller {
         return false;
     }
 
-    private boolean hasPortalAt(
+    private boolean hasPortalAtFast(
             int secX,
             int secY,
             int secZ,
-            int centerSecX,
-            int centerSecZ,
-            GridLayout grid,
+            int minSectionY,
+            int minGridX,
+            int maxGridX,
+            int minGridZ,
+            int maxGridZ,
+            int gridSizeXZ,
+            int strideZ,
             int lEpoch
     ) {
-        int idx = grid.indexFor(secX, secY, secZ, centerSecX, centerSecZ);
-        if (idx < 0 || this.nodeLocalEpoch[idx] != lEpoch) {
+        if (secX < minGridX || secX > maxGridX || secZ < minGridZ || secZ > maxGridZ) {
+            return false;
+        }
+        int modX = secX % gridSizeXZ;
+        if (modX < 0) modX += gridSizeXZ;
+        int modZ = secZ % gridSizeXZ;
+        if (modZ < 0) modZ += gridSizeXZ;
+        int idx = modZ * strideZ + (secY - minSectionY) * gridSizeXZ + modX;
+        if (this.nodeLocalEpoch[idx] != lEpoch) {
             return false;
         }
         return this.localNodeLong[idx] == SectionPos.asLong(secX, secY, secZ) && this.isLocalPortal(idx);

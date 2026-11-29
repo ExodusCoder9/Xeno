@@ -26,7 +26,7 @@ public final class XenoBranchlessFrustum {
     public static final int INTERSECT = FrustumIntersection.INTERSECT;
     public static final int OUTSIDE = FrustumIntersection.OUTSIDE;
     private static final float DEFAULT_SECTION_EXTENT = 8.0f;
-    private static final float PADDED_SECTION_EXTENT = 16.0f;
+    private static final float PADDED_SECTION_EXTENT = 9.5f;
     private float p0_nx, p0_ny, p0_nz, p0_d;
     private float p0_absNx, p0_absNy, p0_absNz, p0_chunkD;
     private float p1_nx, p1_ny, p1_nz, p1_d;
@@ -238,6 +238,25 @@ public final class XenoBranchlessFrustum {
         );
     }
 
+    public boolean pointInFrustum(double x, double y, double z) {
+        final float rx = (float) (x - this.camX);
+        final float ry = (float) (y - this.camY);
+        final float rz = (float) (z - this.camZ);
+        final float v0 = this.p0_nx * rx + this.p0_ny * ry + this.p0_nz * rz + this.p0_d;
+        final float v1 = this.p1_nx * rx + this.p1_ny * ry + this.p1_nz * rz + this.p1_d;
+        final float v2 = this.p2_nx * rx + this.p2_ny * ry + this.p2_nz * rz + this.p2_d;
+        final float v3 = this.p3_nx * rx + this.p3_ny * ry + this.p3_nz * rz + this.p3_d;
+        final float v4 = this.p4_nx * rx + this.p4_ny * ry + this.p4_nz * rz + this.p4_d;
+        final float v5 = this.p5_nx * rx + this.p5_ny * ry + this.p5_nz * rz + this.p5_d;
+        final int culledMask = (Float.floatToRawIntBits(v0) |
+                                Float.floatToRawIntBits(v1) |
+                                Float.floatToRawIntBits(v2) |
+                                Float.floatToRawIntBits(v3) |
+                                Float.floatToRawIntBits(v4) |
+                                Float.floatToRawIntBits(v5)) & 0x80000000;
+        return culledMask == 0;
+    }
+
     public boolean isSectionVisibleRel(float relCenterX, float relCenterY, float relCenterZ) {
         final float v0 = this.p0_nx * relCenterX + this.p0_ny * relCenterY + this.p0_nz * relCenterZ + this.p0_chunkD + 0.0f;
         final float v1 = this.p1_nx * relCenterX + this.p1_ny * relCenterY + this.p1_nz * relCenterZ + this.p1_chunkD + 0.0f;
@@ -315,6 +334,39 @@ public final class XenoBranchlessFrustum {
                                    Float.floatToRawIntBits(vn5)) & 0x80000000;
         return intersectMask != 0 ? INTERSECT : INSIDE;
     }
+
+    public int cubeInFrustumRel(float cx, float cy, float cz, float halfExtent) {
+        final float d0 = this.p0_nx * cx + this.p0_ny * cy + this.p0_nz * cz + this.p0_d;
+        final float r0 = halfExtent * (this.p0_absNx + this.p0_absNy + this.p0_absNz);
+        final float d1 = this.p1_nx * cx + this.p1_ny * cy + this.p1_nz * cz + this.p1_d;
+        final float r1 = halfExtent * (this.p1_absNx + this.p1_absNy + this.p1_absNz);
+        final float d2 = this.p2_nx * cx + this.p2_ny * cy + this.p2_nz * cz + this.p2_d;
+        final float r2 = halfExtent * (this.p2_absNx + this.p2_absNy + this.p2_absNz);
+        final float d3 = this.p3_nx * cx + this.p3_ny * cy + this.p3_nz * cz + this.p3_d;
+        final float r3 = halfExtent * (this.p3_absNx + this.p3_absNy + this.p3_absNz);
+        final float d4 = this.p4_nx * cx + this.p4_ny * cy + this.p4_nz * cz + this.p4_d;
+        final float r4 = halfExtent * (this.p4_absNx + this.p4_absNy + this.p4_absNz);
+        final float d5 = this.p5_nx * cx + this.p5_ny * cy + this.p5_nz * cz + this.p5_d;
+        final float r5 = halfExtent * (this.p5_absNx + this.p5_absNy + this.p5_absNz);
+
+        final int outsideMask = (Float.floatToRawIntBits(d0 + r0) |
+                                 Float.floatToRawIntBits(d1 + r1) |
+                                 Float.floatToRawIntBits(d2 + r2) |
+                                 Float.floatToRawIntBits(d3 + r3) |
+                                 Float.floatToRawIntBits(d4 + r4) |
+                                 Float.floatToRawIntBits(d5 + r5)) & 0x80000000;
+        if (outsideMask != 0) {
+            return OUTSIDE;
+        }
+        final int intersectMask = (Float.floatToRawIntBits(d0 - r0) |
+                                   Float.floatToRawIntBits(d1 - r1) |
+                                   Float.floatToRawIntBits(d2 - r2) |
+                                   Float.floatToRawIntBits(d3 - r3) |
+                                   Float.floatToRawIntBits(d4 - r4) |
+                                   Float.floatToRawIntBits(d5 - r5)) & 0x80000000;
+        return intersectMask != 0 ? INTERSECT : INSIDE;
+    }
+
     public double getCamX() {
         return this.camX;
     }

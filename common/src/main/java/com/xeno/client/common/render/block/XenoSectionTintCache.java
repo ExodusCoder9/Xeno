@@ -32,6 +32,7 @@ public final class XenoSectionTintCache {
     private static final int MAX_BLEND_RADIUS = 7;
     private static final int MAX_SLICE_SIZE = SECTION_SIZE + 2 * MAX_BLEND_RADIUS;
     private static final int MAX_SLICE_AREA = MAX_SLICE_SIZE * MAX_SLICE_SIZE;
+    private static final int RAW_CACHE_VOLUME = SECTION_SIZE * MAX_SLICE_AREA;
     private static final int MAX_SLOTS = 8;
 
     private final ResolverSlot[] slots = new ResolverSlot[MAX_SLOTS];
@@ -109,22 +110,18 @@ public final class XenoSectionTintCache {
     }
 
     private int getRawColor(ClientLevel level, ResolverSlot slot, int x, int y, int z) {
-        if (slot.rawY != y) {
-            slot.rawY = y;
-            slot.nextRawSlice();
-        }
-
         int sx = x - this.minX + MAX_BLEND_RADIUS;
+        int sy = y - this.minY;
         int sz = z - this.minZ + MAX_BLEND_RADIUS;
-        if ((sx | sz) >= 0 && sx < MAX_SLICE_SIZE && sz < MAX_SLICE_SIZE) {
-            int idx = sz * MAX_SLICE_SIZE + sx;
-            if (slot.rawEpoch[idx] == slot.currentRawEpoch) {
+        if ((sx | sy | sz) >= 0 && sx < MAX_SLICE_SIZE && sy < SECTION_SIZE && sz < MAX_SLICE_SIZE) {
+            int idx = sy * MAX_SLICE_AREA + sz * MAX_SLICE_SIZE + sx;
+            if (slot.rawEpoch[idx] == slot.currentSectionEpoch) {
                 return slot.rawColors[idx];
             }
             Biome biome = level.getBiome(this.scratchPos.set(x, y, z)).value();
             int color = 0xFF000000 | slot.resolver.getColor(biome, x, z);
             slot.rawColors[idx] = color;
-            slot.rawEpoch[idx] = slot.currentRawEpoch;
+            slot.rawEpoch[idx] = slot.currentSectionEpoch;
             return color;
         }
 
@@ -151,11 +148,9 @@ public final class XenoSectionTintCache {
         final ColorResolver resolver;
         final int[] sectionColors = new int[SECTION_VOLUME];
         final int[] sectionEpoch = new int[SECTION_VOLUME];
-        final int[] rawColors = new int[MAX_SLICE_AREA];
-        final int[] rawEpoch = new int[MAX_SLICE_AREA];
+        final int[] rawColors = new int[RAW_CACHE_VOLUME];
+        final int[] rawEpoch = new int[RAW_CACHE_VOLUME];
         int currentSectionEpoch = 1;
-        int currentRawEpoch = 1;
-        int rawY = Integer.MIN_VALUE;
 
         ResolverSlot(ColorResolver resolver) {
             this.resolver = resolver;
@@ -165,16 +160,8 @@ public final class XenoSectionTintCache {
             this.currentSectionEpoch++;
             if (this.currentSectionEpoch == 0) {
                 Arrays.fill(this.sectionEpoch, 0);
-                this.currentSectionEpoch = 1;
-            }
-            this.rawY = Integer.MIN_VALUE;
-        }
-
-        void nextRawSlice() {
-            this.currentRawEpoch++;
-            if (this.currentRawEpoch == 0) {
                 Arrays.fill(this.rawEpoch, 0);
-                this.currentRawEpoch = 1;
+                this.currentSectionEpoch = 1;
             }
         }
     }

@@ -35,7 +35,6 @@ import com.xeno.client.common.render.culling.XenoDirectionalVisGraph;
 import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
 import com.xeno.client.mixin.RenderSectionRegionAccessor;
 import com.xeno.client.mixin.SectionCopyAccessor;
-import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.FluidStateModelSet;
@@ -45,7 +44,6 @@ import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.RenderShape;
@@ -162,7 +160,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
                                             this.blockModelSet.get(blockState),
                                             blockState.getSeed(currentPos),
                                             blockRenderer,
-                                            workspace::getSink
+                                            workspace.sinkProvider
                                     );
                                 }
                             } catch (Throwable t) {
@@ -179,8 +177,6 @@ public final class XenoSectionCompiler extends SectionCompiler {
             tintRegion.release();
         }
 
-        ReferenceOpenHashSet<TextureAtlasSprite> animatedSprites = workspace.animatedSprites;
-        animatedSprites.clear();
         float minSecX = Float.POSITIVE_INFINITY;
         float minSecY = Float.POSITIVE_INFINITY;
         float minSecZ = Float.POSITIVE_INFINITY;
@@ -200,13 +196,14 @@ public final class XenoSectionCompiler extends SectionCompiler {
             if (sink.maxX() > maxSecX) maxSecX = sink.maxX();
             if (sink.maxY() > maxSecY) maxSecY = sink.maxY();
             if (sink.maxZ() > maxSecZ) maxSecZ = sink.maxZ();
-            sink.collectAnimatedSprites(animatedSprites);
             MeshData mesh = sink.build();
             if (mesh != null) {
                 if (sink.layer() == ChunkSectionLayer.TRANSLUCENT) {
                     if (!net.minecraft.client.Minecraft.getInstance().gameRenderer.useImprovedTransparency()) {
                         results.transparencyState = mesh.sortQuads(builders.buffer(sink.layer()), vertexSorting);
                     }
+                } else {
+                    resultsExt.xeno$setFacingRanges(sink.layer(), sink.copyFacingRanges());
                 }
 
                 results.renderedLayers.put(sink.layer(), mesh);
@@ -215,13 +212,6 @@ public final class XenoSectionCompiler extends SectionCompiler {
 
         if (hasGeometry && results.blockEntities.isEmpty()) {
             resultsExt.xeno$setTightBounds(minSecX, minSecY, minSecZ, maxSecX, maxSecY, maxSecZ);
-        }
-
-        if (!animatedSprites.isEmpty()) {
-            resultsExt.xeno$setAnimatedSprites(
-                animatedSprites.toArray(new TextureAtlasSprite[0])
-            );
-            animatedSprites.clear();
         }
 
         resultsExt.xeno$setDirectionalMasks(workspace.directionalVisGraph.resolve());
@@ -257,7 +247,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
         final BlockQuadOutput quadOutput;
         final BlockQuadOutput opaqueQuadOutput;
         final XenoFluidRenderer.Output fluidOutput;
-        final ReferenceOpenHashSet<TextureAtlasSprite> animatedSprites = new ReferenceOpenHashSet<>();
+        final java.util.function.Function<ChunkSectionLayer, XenoSectionLayerBuffer> sinkProvider = this::getSink;
         final BlockPos.MutableBlockPos currentPos = new BlockPos.MutableBlockPos();
         final XenoTintRegion tintRegion = new XenoTintRegion();
         final XenoDirectionalVisGraph directionalVisGraph = new XenoDirectionalVisGraph();
@@ -272,12 +262,10 @@ public final class XenoSectionCompiler extends SectionCompiler {
             }
             this.quadOutput = (x, y, z, quad, instance) -> {
                 XenoSectionLayerBuffer sink = this.getSink(quad.materialInfo().layer());
-                sink.recordAnimatedSprite(quad.materialInfo().sprite());
                 sink.writeBlockQuad(x, y, z, quad, instance, this.blockRenderer.shouldFlipDiagonal());
             };
             this.opaqueQuadOutput = (x, y, z, quad, instance) -> {
                 XenoSectionLayerBuffer sink = this.getSink(ChunkSectionLayer.SOLID);
-                sink.recordAnimatedSprite(quad.materialInfo().sprite());
                 sink.writeBlockQuad(x, y, z, quad, instance, this.blockRenderer.shouldFlipDiagonal());
             };
             this.fluidOutput = this::getSink;

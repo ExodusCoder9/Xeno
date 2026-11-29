@@ -17,13 +17,13 @@
 
 package com.xeno.client.common.render.texture;
 
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import org.jspecify.annotations.Nullable;
 
 public interface XenoSectionResultsExtension {
-    TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites();
+    int @Nullable [] xeno$getFacingRanges(ChunkSectionLayer layer);
 
-    void xeno$setAnimatedSprites(TextureAtlasSprite @Nullable [] sprites);
+    void xeno$setFacingRanges(ChunkSectionLayer layer, int @Nullable [] ranges);
 
     long @Nullable [] xeno$getDirectionalMasks();
 

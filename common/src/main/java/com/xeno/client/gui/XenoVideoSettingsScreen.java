@@ -21,7 +21,6 @@ import com.mojang.blaze3d.platform.Monitor;
 import com.mojang.blaze3d.platform.VideoMode;
 import com.mojang.blaze3d.platform.Window;
 import com.xeno.client.common.config.XenoConfig;
-import com.xeno.client.common.render.texture.XenoSpriteTracker;
 import com.xeno.client.gui.widget.XenoButton;
 import com.xeno.client.gui.widget.XenoScroller;
 import com.xeno.client.gui.widget.XenoSlider;
@@ -353,12 +352,6 @@ public final class XenoVideoSettingsScreen extends Screen {
             addDoubleSlider(this.options.entityDistanceScaling(), "entity_distance", 0.5, 5.0, PerformanceImpact.MEDIUM);
             addCycle(this.options.prioritizeChunkUpdates(), "priority_chunk_updates", PerformanceImpact.MEDIUM);
             addCycle(this.options.inactivityFpsLimit(), "inactivity_fps_limit", PerformanceImpact.LOW);
-            addDirectToggle(
-                    "animate_only_visible_textures",
-                    PerformanceImpact.MEDIUM,
-                    XenoSpriteTracker::isAnimationCullingEnabled,
-                    XenoSpriteTracker::setAnimationCullingEnabled
-            );
             addDirectToggle(
                     "gl_no_error",
                     PerformanceImpact.LOW,

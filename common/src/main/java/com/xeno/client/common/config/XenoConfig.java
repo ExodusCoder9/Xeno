@@ -28,7 +28,6 @@ public final class XenoConfig {
     private static final Path CONFIG_PATH = Path.of("config", "xeno.properties");
 
     private static volatile boolean glNoErrorContext = true;
-    private static volatile boolean animationCullingEnabled = true;
 
     static {
         load();
@@ -46,15 +45,6 @@ public final class XenoConfig {
         save();
     }
 
-    public static boolean isAnimationCullingEnabled() {
-        return animationCullingEnabled;
-    }
-
-    public static void setAnimationCullingEnabled(boolean enabled) {
-        animationCullingEnabled = enabled;
-        save();
-    }
-
     public static void load() {
         if (!Files.exists(CONFIG_PATH)) {
             return;
@@ -63,7 +53,6 @@ public final class XenoConfig {
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             props.load(in);
             glNoErrorContext = Boolean.parseBoolean(props.getProperty("glNoErrorContext", "true"));
-            animationCullingEnabled = Boolean.parseBoolean(props.getProperty("animationCullingEnabled", "true"));
         } catch (IOException ignored) {
         }
     }
@@ -71,7 +60,6 @@ public final class XenoConfig {
     public static void save() {
         Properties props = new Properties();
         props.setProperty("glNoErrorContext", Boolean.toString(glNoErrorContext));
-        props.setProperty("animationCullingEnabled", Boolean.toString(animationCullingEnabled));
         try {
             Path parent = CONFIG_PATH.getParent();
             if (parent != null) {

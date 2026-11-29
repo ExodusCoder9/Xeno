@@ -86,6 +86,11 @@ public abstract class XenoFrustumMixin implements XenoFrustumProvider {
         cir.setReturnValue(this.xeno$branchlessFrustum.isVisible(bb));
     }
 
+    @Inject(method = "pointInFrustum(DDD)Z", at = @At("HEAD"), cancellable = true)
+    private void xeno$pointInFrustum(double x, double y, double z, CallbackInfoReturnable<Boolean> cir) {
+        cir.setReturnValue(this.xeno$branchlessFrustum.pointInFrustum(x, y, z));
+    }
+
     /**
      * @author ExodusCoder9
      * @reason Replace JOML cubeInFrustum with our branchless positive/negative vertex evaluation

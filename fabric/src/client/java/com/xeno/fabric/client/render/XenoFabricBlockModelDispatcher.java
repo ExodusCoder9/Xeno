@@ -21,13 +21,10 @@ import com.xeno.client.common.render.block.XenoBlockModelDispatcher;
 import com.xeno.client.common.render.block.XenoModelRenderer;
 import com.xeno.client.common.render.chunk.XenoSectionCompiler;
 import com.xeno.client.common.render.chunk.XenoSectionLayerBuffer;
-import com.xeno.client.common.render.texture.XenoSpriteTracker;
-import com.xeno.client.common.render.texture.XenoTextureAtlasExtension;
 import com.xeno.fabric.client.render.frapi.XenoRegistrar;
 import com.xeno.fabric.client.render.frapi.XenoRenderer;
 import com.xeno.fabric.client.render.frapi.render.XenoAltModelBlockRenderer;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.client.renderer.v1.model.MeshQuadCollection;
 import net.fabricmc.fabric.api.client.renderer.v1.render.AltModelBlockRenderer;
@@ -41,12 +38,8 @@ import net.minecraft.client.renderer.block.dispatch.SingleVariant;
 import net.minecraft.client.renderer.block.dispatch.WeightedVariants;
 import net.minecraft.client.renderer.block.dispatch.multipart.MultiPartModel;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
-import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.SimpleModelWrapper;
 import net.minecraft.core.BlockPos;
-import net.minecraft.data.AtlasIds;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -177,8 +170,6 @@ public final class XenoFabricBlockModelDispatcher implements XenoBlockModelDispa
         final List<BlockStateModelPart> scratchParts = new ArrayList<>();
         Function<ChunkSectionLayer, XenoSectionLayerBuffer> currentSinkProvider;
         boolean forceOpaque;
-        private TextureAtlas blockAtlas;
-        private TextureAtlas itemAtlas;
 
         ThreadLocalFrapiContext(BlockColors blockColors, boolean ao) {
             this.blockColors = blockColors;
@@ -196,25 +187,6 @@ public final class XenoFabricBlockModelDispatcher implements XenoBlockModelDispa
             XenoSectionLayerBuffer sink = this.currentSinkProvider.apply(layer);
             if (sink == null) {
                 return;
-            }
-
-            if (quad.animated()) {
-                TextureAtlas atlas;
-                if (quad.atlas() == QuadAtlas.ITEM) {
-                    if (this.itemAtlas == null) {
-                        this.itemAtlas = net.minecraft.client.Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.ITEMS);
-                    }
-                    atlas = this.itemAtlas;
-                } else {
-                    if (this.blockAtlas == null) {
-                        this.blockAtlas = net.minecraft.client.Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS);
-                    }
-                    atlas = this.blockAtlas;
-                }
-                TextureAtlasSprite sprite = ((XenoTextureAtlasExtension) atlas).xeno$getSpriteFinder().find(
-                    quad.u(0), quad.v(0), quad.u(1), quad.v(1), quad.u(2), quad.v(2), quad.u(3), quad.v(3)
-                );
-                sink.recordAnimatedSprite(sprite);
             }
 
             sink.writeFrapiQuad(

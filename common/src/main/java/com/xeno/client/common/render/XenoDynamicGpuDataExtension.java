@@ -12,15 +12,24 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://gnu.org/licenses/>.
  */
 
-package com.xeno.client.common.render.texture;
+package com.xeno.client.common.render;
 
-public interface XenoSpriteContentsExtension {
-    boolean xeno$hasAnimation();
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 
-    boolean xeno$isActive();
+public interface XenoDynamicGpuDataExtension {
+    boolean xeno$supportsZeroAllocIndirect();
 
-    void xeno$setActive(boolean active);
+    GpuBufferSlice xeno$writeChunkSectionsRaw(int count, int[] xyz, float[] visibility);
+
+    void xeno$writeIndexedDrawsRaw(
+        int totalDraws,
+        int groupCount,
+        int[] groupOffsets,
+        int[] groupCounts,
+        int[] drawInts,
+        GpuBufferSlice[] outSlices
+    );
 }

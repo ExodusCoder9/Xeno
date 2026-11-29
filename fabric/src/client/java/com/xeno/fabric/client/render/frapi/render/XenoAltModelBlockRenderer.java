@@ -22,13 +22,11 @@ import com.xeno.client.common.render.block.XenoLightDataCache;
 import com.xeno.client.common.render.block.XenoQuadGeometry;
 import com.xeno.client.common.render.block.XenoQuadLightResult;
 import com.xeno.client.common.render.block.XenoQuadLighter;
-import com.xeno.client.common.render.texture.XenoSpriteTracker;
 import com.xeno.fabric.client.render.frapi.quad.XenoMutableQuadView;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
-import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadAtlas;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadTransform;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.ShadeMode;
@@ -44,8 +42,6 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
-import net.minecraft.data.AtlasIds;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.RandomSource;
@@ -175,14 +171,6 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
 
         shadeQuad(quad, useAo, isEmissive, vanillaShade);
         tintQuad(quad);
-        if (!this.terrainContext && quad.animated()) {
-            Identifier atlasId = quad.atlas() == QuadAtlas.ITEM ? AtlasIds.ITEMS : AtlasIds.BLOCKS;
-            XenoSpriteTracker.markActive(
-                XenoSpriteTracker.forAtlas(atlasId).find(
-                    quad.u(0), quad.v(0), quad.u(1), quad.v(1), quad.u(2), quad.v(2), quad.u(3), quad.v(3)
-                )
-            );
-        }
         quad.translate(this.offset.x, this.offset.y, this.offset.z);
         return true;
     }
