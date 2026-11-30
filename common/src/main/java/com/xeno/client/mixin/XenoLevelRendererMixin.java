@@ -21,10 +21,8 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.xeno.client.common.render.chunk.XenoSectionCompiler;
-import com.xeno.client.common.render.culling.XenoOcclusionGraph;
 import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.renderer.LevelRenderer;
-import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.FluidStateModelSet;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
@@ -42,14 +40,6 @@ public abstract class XenoLevelRendererMixin {
     )
     private boolean xeno$ignoreKnownIssues(boolean original) {
         return false;
-    }
-
-    @WrapOperation(
-        method = "<init>",
-        at = @At(value = "NEW", target = "Lnet/minecraft/client/renderer/SectionOcclusionGraph;")
-    )
-    private static SectionOcclusionGraph xeno$useXenoOcclusionGraph(Operation<SectionOcclusionGraph> original) {
-        return new XenoOcclusionGraph();
     }
 
     @WrapOperation(

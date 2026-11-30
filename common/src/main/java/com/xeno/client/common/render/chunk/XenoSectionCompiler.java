@@ -214,8 +214,9 @@ public final class XenoSectionCompiler extends SectionCompiler {
             resultsExt.xeno$setTightBounds(minSecX, minSecY, minSecZ, maxSecX, maxSecY, maxSecZ);
         }
 
-        resultsExt.xeno$setDirectionalMasks(workspace.directionalVisGraph.resolve());
-        results.visibilitySet = FULL_VISIBILITY_SET;
+        long[] visMasks = workspace.directionalVisGraph.resolve();
+        resultsExt.xeno$setDirectionalMasks(visMasks);
+        results.visibilitySet = workspace.directionalVisGraph.toVisibilitySet(visMasks);
         return results;
     }
 

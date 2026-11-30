@@ -79,7 +79,7 @@ public final class XenoSectionLayerBuffer implements VertexConsumer {
         this.buffer = buffer;
         this.format = format;
         this.layer = layer;
-        this.bucketed = layer != ChunkSectionLayer.TRANSLUCENT;
+        this.bucketed = false;
     }
 
     public void reset(ByteBufferBuilder buffer) {

@@ -172,6 +172,6 @@ public final class XenoChunkExecutorService extends AbstractExecutorService {
 
 	private static int optimalThreadCount() {
 		int cores = Runtime.getRuntime().availableProcessors();
-		return Mth.clamp(Math.max(cores / 3, cores - 6), 1, 16);
+		return Mth.clamp(Math.max(cores / 2, cores - 4), 1, 16);
 	}
 }

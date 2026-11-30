@@ -103,6 +103,11 @@ public final class XenoVideoSettingsScreen extends Screen {
     private XenoScroller scroller;
     private float scrollOffset;
     private float targetScrollOffset;
+    private long lastFrameNanos;
+    private float activeTabY = 40.0F;
+    private float hoverRowY = -1.0F;
+    private float hoverRowAlpha = 0.0F;
+    private float tooltipAlpha = 0.0F;
     private long warningBannerTime = 0;
     private OptionEntry lastHoveredOption = null;
     private long hoverStartTime = 0;
@@ -121,6 +126,10 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.tabs.clear();
         this.scrollOffset = 0;
         this.targetScrollOffset = 0;
+        this.lastFrameNanos = System.nanoTime();
+        this.activeTabY = 40.0F + this.currentTab * 24.0F;
+        this.hoverRowAlpha = 0.0F;
+        this.tooltipAlpha = 0.0F;
 
         Window window = this.minecraft.getWindow();
         this.resolutionMonitor = window.findBestMonitor();
@@ -157,32 +166,22 @@ public final class XenoVideoSettingsScreen extends Screen {
                     int h = this.getHeight();
                     boolean hovered = this.isHoveredOrFocused();
 
-                    int bgColor;
                     int textColor;
 
                     if (this.isSelected()) {
-                        bgColor = 0x1A8B5CF6;
+                        graphics.fillGradient(x + 4, y, x + w - 4, y + h, 0x208B5CF6, 0x108B5CF6);
                         textColor = 0xFFFFFFFF;
                     } else if (hovered) {
-                        bgColor = 0x1AFFFFFF;
-                        textColor = 0xFFFFFFFF;
+                        graphics.fill(x + 4, y, x + w - 4, y + h, 0x12FFFFFF);
+                        textColor = 0xFFF4F4F5;
                     } else {
-                        bgColor = 0x00000000;
-                        textColor = 0xFFAAAAAA;
-                    }
-
-                    if (bgColor != 0) {
-                        graphics.fill(x, y, x + w, y + h, bgColor);
-                    }
-
-                    if (this.isSelected()) {
-                        graphics.fill(x, y, x + 2, y + h, 0xFF8B5CF6);
+                        textColor = 0xFFA1A1AA;
                     }
 
                     graphics.text(
                             Minecraft.getInstance().font,
                             this.getMessage(),
-                            x + 10,
+                            x + 12,
                             y + (h - 8) / 2,
                             textColor
                     );
@@ -211,13 +210,15 @@ public final class XenoVideoSettingsScreen extends Screen {
                 int h = this.getHeight();
                 boolean hovered = this.isHoveredOrFocused();
 
-                int bgColor = hovered ? 0x25A78BFA : 0x10A78BFA;
-                int borderColor = hovered ? 0xFFA78BFA : 0x60A78BFA;
+                int topColor = hovered ? 0x558B5CF6 : 0x368B5CF6;
+                int botColor = hovered ? 0x407C3AED : 0x246D28D9;
+                int borderColor = hovered ? 0xAA8B5CF6 : 0x558B5CF6;
 
-                graphics.fill(x, y, x + w, y + h, bgColor);
+                graphics.fillGradient(x, y, x + w, y + h, topColor, botColor);
+                graphics.fill(x + 1, y + 1, x + w - 1, y + 2, 0x24FFFFFF);
                 graphics.outline(x, y, w, h, borderColor);
 
-                int textColor = hovered ? 0xFFFFFFFF : 0xFFE9D5FF;
+                int textColor = hovered ? 0xFFFFFFFF : 0xFFE4E4E7;
                 graphics.centeredText(
                         Minecraft.getInstance().font,
                         this.getMessage(),
@@ -412,16 +413,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         }) {
             @Override
             protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                int x = this.getX();
-                int y = this.getY();
-                int w = this.getWidth();
-                int h = this.getHeight();
-
-                graphics.fill(x, y + h / 2 - 1, x + w, y + h / 2 + 1, 0x40FFFFFF);
-
-                int handleWidth = 4;
-                int handleX = x + (int) (this.getDoubleValue() * (w - handleWidth));
-                graphics.fill(handleX, y, handleX + handleWidth, y + h, 0xFF8B5CF6);
+                drawOptionSlider(graphics, this);
             }
         };
 
@@ -488,16 +480,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         }) {
             @Override
             protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                int x = this.getX();
-                int y = this.getY();
-                int w = this.getWidth();
-                int h = this.getHeight();
-
-                graphics.fill(x, y + h / 2 - 1, x + w, y + h / 2 + 1, 0x40FFFFFF);
-
-                int handleWidth = 4;
-                int handleX = x + (int) (this.getDoubleValue() * (w - handleWidth));
-                graphics.fill(handleX, y, handleX + handleWidth, y + h, 0xFF8B5CF6);
+                drawOptionSlider(graphics, this);
             }
         };
 
@@ -523,16 +506,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         }) {
             @Override
             protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                int x = this.getX();
-                int y = this.getY();
-                int w = this.getWidth();
-                int h = this.getHeight();
-
-                graphics.fill(x, y + h / 2 - 1, x + w, y + h / 2 + 1, 0x40FFFFFF);
-
-                int handleWidth = 4;
-                int handleX = x + (int) (this.getDoubleValue() * (w - handleWidth));
-                graphics.fill(handleX, y, handleX + handleWidth, y + h, 0xFF8B5CF6);
+                drawOptionSlider(graphics, this);
             }
         };
 
@@ -907,42 +881,125 @@ public final class XenoVideoSettingsScreen extends Screen {
     }
 
     @Override
+    public void extractBackground(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        if (this.minecraft.level == null) {
+            this.extractPanorama(graphics, partialTick);
+        }
+        graphics.blurBeforeThisStratum();
+        graphics.fillGradient(0, 0, this.width, this.height, 0x8A08080D, 0xAE0D0C14);
+        graphics.fillGradient(0, 0, this.width, 40, 0x168B5CF6, 0x008B5CF6);
+    }
+
+    private static int withAlpha(int rgb, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(alpha * 255.0F)));
+        return (a << 24) | (rgb & 0x00FFFFFF);
+    }
+
+    private static void drawOptionSlider(GuiGraphicsExtractor graphics, XenoSlider slider) {
+        int x = slider.getX();
+        int y = slider.getY();
+        int w = slider.getWidth();
+        int h = slider.getHeight();
+        boolean hovered = slider.isHoveredOrFocused();
+        int trackY = y + h / 2 - 2;
+
+        graphics.fill(x, trackY, x + w, trackY + 4, 0x5512121A);
+        graphics.outline(x, trackY, w, 4, 0x22FFFFFF);
+
+        int handleWidth = 6;
+        int fillEnd = x + (int) (slider.getDoubleValue() * (w - handleWidth)) + handleWidth / 2;
+        if (fillEnd > x + 1) {
+            graphics.fillGradient(x + 1, trackY + 1, fillEnd, trackY + 3, 0xAA8B5CF6, 0x777C3AED);
+        }
+
+        int handleX = x + (int) (slider.getDoubleValue() * (w - handleWidth));
+        int handleY = y + 3;
+        int handleH = h - 6;
+        graphics.fill(handleX, handleY, handleX + handleWidth, handleY + handleH, hovered ? 0xFFFFFFFF : 0xFFE4E4E7);
+        graphics.outline(handleX, handleY, handleWidth, handleH, hovered ? 0xFFC084FC : 0x668B5CF6);
+    }
+
+    @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        this.scrollOffset += (this.targetScrollOffset - this.scrollOffset) * 0.25F;
+        long nowNanos = System.nanoTime();
+        float dt = this.lastFrameNanos == 0L ? 0.016F : Math.min(0.05F, (nowNanos - this.lastFrameNanos) * 1.0E-9F);
+        this.lastFrameNanos = nowNanos;
+        float smooth = 1.0F - (float) Math.exp(-dt * 18.0F);
+        float fastSmooth = 1.0F - (float) Math.exp(-dt * 24.0F);
 
         if (this.scroller != null) {
             this.targetScrollOffset = this.scroller.getScrollAmount();
         }
+        this.scrollOffset += (this.targetScrollOffset - this.scrollOffset) * smooth;
+
+        float targetTabY = 40.0F + this.currentTab * 24.0F;
+        this.activeTabY += (targetTabY - this.activeTabY) * smooth;
 
         updateWidgetPositions();
 
-        graphics.fill(0, 0, this.width, this.height, 0x99050505);
+        graphics.fillGradient(0, 0, 112, this.height, 0xBE07070B, 0xCC0B0B11);
+        graphics.fill(112, 0, 113, this.height, 0x1EFFFFFF);
+        graphics.text(this.font, Component.literal("XENO"), 14, 14, 0xFFF4F4F5);
+        graphics.fill(14, 25, 34, 26, 0xAA8B5CF6);
+        graphics.fill(34, 25, 98, 26, 0x18FFFFFF);
 
-        graphics.fill(0, 0, 110, this.height, 0xB3020202);
+        int tabBarY = Math.round(this.activeTabY);
+        graphics.fill(4, tabBarY + 2, 6, tabBarY + 18, 0xFF8B5CF6);
 
-        graphics.text(this.font, this.getTitle(), 130, 15, 0xFFFFFFFF);
+        int panelLeft = 124;
+        int panelTop = 36;
+        int panelRight = this.width - 20;
+        int panelBottom = this.height - 34;
+        graphics.fillGradient(panelLeft, panelTop, panelRight, panelBottom, 0x550A0A10, 0x700E0D15);
+        graphics.fill(panelLeft + 1, panelTop + 1, panelRight - 1, panelTop + 2, 0x1AFFFFFF);
+        graphics.outline(panelLeft, panelTop, panelRight - panelLeft, panelBottom - panelTop, 0x20FFFFFF);
+
+        graphics.text(this.font, this.getTitle(), 130, 14, 0xFFF4F4F5);
 
         int visibleMinY = 40;
         int visibleMaxY = this.height - 35;
 
         OptionEntry hovered = findHoveredOption(mouseX, mouseY);
+        int hoveredIndex = hovered != null ? this.currentTabOptions.indexOf(hovered) : -1;
+        if (hoveredIndex >= 0) {
+            float targetHoverY = 40.0F + hoveredIndex * ROW_HEIGHT - this.scrollOffset;
+            if (this.hoverRowY < 0.0F || this.hoverRowAlpha < 0.02F) {
+                this.hoverRowY = targetHoverY;
+            } else {
+                this.hoverRowY += (targetHoverY - this.hoverRowY) * fastSmooth;
+            }
+            this.hoverRowAlpha += (1.0F - this.hoverRowAlpha) * fastSmooth;
+        } else {
+            this.hoverRowAlpha += (0.0F - this.hoverRowAlpha) * fastSmooth;
+        }
+
+        if (this.hoverRowAlpha > 0.01F) {
+            int hy = Math.round(this.hoverRowY);
+            if (hy + ROW_HEIGHT > visibleMinY && hy < visibleMaxY) {
+                graphics.fillGradient(128, hy, this.width - 24, hy + ROW_HEIGHT - 2,
+                        withAlpha(0x8B5CF6, 0.14F * this.hoverRowAlpha),
+                        withAlpha(0xFFFFFF, 0.05F * this.hoverRowAlpha));
+                graphics.fill(128, hy + 2, 130, hy + ROW_HEIGHT - 4, withAlpha(0x8B5CF6, 0.85F * this.hoverRowAlpha));
+                graphics.outline(128, hy, this.width - 24 - 128, ROW_HEIGHT - 2, withAlpha(0xFFFFFF, 0.14F * this.hoverRowAlpha));
+            }
+        }
 
         for (int i = 0; i < this.currentTabOptions.size(); i++) {
             OptionEntry entry = this.currentTabOptions.get(i);
             int yPos = 40 + i * ROW_HEIGHT - (int) this.scrollOffset;
 
             if (yPos + ROW_HEIGHT > visibleMinY && yPos < visibleMaxY) {
-                if (hovered == entry) {
-                    graphics.fill(130, yPos, this.width - 30, yPos + ROW_HEIGHT - 2, 0x1AFFFFFF);
+                if ((i & 1) == 0) {
+                    graphics.fill(128, yPos, this.width - 24, yPos + ROW_HEIGHT - 2, 0x06FFFFFF);
                 }
 
-                int nameColor = entry.widget().active ? 0xFFFFFFFF : 0xFF6B7280;
+                int nameColor = entry.widget().active ? (hovered == entry ? 0xFFFFFFFF : 0xFFE4E4E7) : 0xFF6B7280;
                 graphics.text(this.font, entry.name(), 140, yPos + (ROW_HEIGHT - 8) / 2, nameColor);
 
                 if (entry.widget() instanceof XenoSlider) {
                     Component valMsg = entry.widget().getMessage();
                     int textWidth = this.font.width(valMsg);
-                    int textColor = (hovered == entry) ? 0xFFFFFFFF : 0xFFD8B4FE;
+                    int textColor = (hovered == entry) ? 0xFFFFFFFF : 0xFFC4B5FD;
                     graphics.text(this.font, valMsg, this.width - 115 - textWidth, yPos + (ROW_HEIGHT - 8) / 2, textColor);
                 }
             }
@@ -959,7 +1016,9 @@ public final class XenoVideoSettingsScreen extends Screen {
             }
         }
 
-        if (hovered != null && this.hoverStartTime > 0 && System.currentTimeMillis() - this.hoverStartTime >= 500) {
+        boolean showTooltip = hovered != null && this.hoverStartTime > 0 && System.currentTimeMillis() - this.hoverStartTime >= 420;
+        this.tooltipAlpha += ((showTooltip ? 1.0F : 0.0F) - this.tooltipAlpha) * smooth;
+        if (hovered != null && this.tooltipAlpha > 0.02F) {
             renderTooltip(graphics, mouseX, mouseY, hovered);
         }
 
@@ -1000,18 +1059,23 @@ public final class XenoVideoSettingsScreen extends Screen {
             boxY = mouseY + 12;
         }
 
-        graphics.fill(boxX, boxY, boxX + boxWidth, boxY + boxHeight, 0xFA000000);
-        graphics.outline(boxX, boxY, boxWidth, boxHeight, 0xFF8B5CF6);
+        graphics.fill(boxX + 2, boxY + 2, boxX + boxWidth + 2, boxY + boxHeight + 2, withAlpha(0x000000, 0.32F * this.tooltipAlpha));
+        graphics.fillGradient(boxX, boxY, boxX + boxWidth, boxY + boxHeight,
+                withAlpha(0x0A0A10, 0.92F * this.tooltipAlpha),
+                withAlpha(0x11101A, 0.95F * this.tooltipAlpha));
+        graphics.fill(boxX + 1, boxY + 1, boxX + boxWidth - 1, boxY + 2, withAlpha(0xFFFFFF, 0.14F * this.tooltipAlpha));
+        graphics.outline(boxX, boxY, boxWidth, boxHeight, withAlpha(0x8B5CF6, 0.55F * this.tooltipAlpha));
 
         int textY = boxY + 6;
+        int bodyColor = withAlpha(0xF4F4F5, this.tooltipAlpha);
         for (FormattedCharSequence line : lines) {
-            graphics.text(this.font, line, boxX + 6, textY, 0xFFFFFFFF);
+            graphics.text(this.font, line, boxX + 6, textY, bodyColor);
             textY += 10;
         }
 
         textY += 2;
-        graphics.text(this.font, impactLabel, boxX + 6, textY, 0xFFAAAAAA);
-        graphics.text(this.font, impactValue, boxX + 6 + labelWidth, textY, impactColor);
+        graphics.text(this.font, impactLabel, boxX + 6, textY, withAlpha(0xA1A1AA, this.tooltipAlpha));
+        graphics.text(this.font, impactValue, boxX + 6 + labelWidth, textY, withAlpha(impactColor, this.tooltipAlpha));
     }
 
     @Override

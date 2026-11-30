@@ -26,7 +26,7 @@ public final class XenoBranchlessFrustum {
     public static final int INTERSECT = FrustumIntersection.INTERSECT;
     public static final int OUTSIDE = FrustumIntersection.OUTSIDE;
     private static final float DEFAULT_SECTION_EXTENT = 8.0f;
-    private static final float PADDED_SECTION_EXTENT = 9.5f;
+    private static final float PADDED_SECTION_EXTENT = 8.25f;
     private float p0_nx, p0_ny, p0_nz, p0_d;
     private float p0_absNx, p0_absNy, p0_absNz, p0_chunkD;
     private float p1_nx, p1_ny, p1_nz, p1_d;

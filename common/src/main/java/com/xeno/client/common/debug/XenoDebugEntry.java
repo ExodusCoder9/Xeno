@@ -19,8 +19,8 @@ package com.xeno.client.common.debug;
 
 import com.xeno.client.common.render.XenoChunkRenderer;
 import com.xeno.client.common.render.chunk.XenoChunkExecutorService;
-import com.xeno.client.common.render.culling.XenoOcclusionCuller;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.gui.components.debug.DebugScreenEntry;
 import net.minecraft.resources.Identifier;
@@ -85,10 +85,10 @@ public final class XenoDebugEntry implements DebugScreenEntry {
             int busy = XenoChunkExecutorService.getBusyThreadCount();
             int total = XenoChunkExecutorService.getTotalThreadCount();
 
-            int unoccluded = XenoOcclusionCuller.INSTANCE.getUnoccludedCount();
-            long avgNanos = XenoOcclusionCuller.INSTANCE.getAveragePassNanos();
-            String cullState = XenoOcclusionCuller.INSTANCE.isWorkerBusy() ? "Running" : (avgNanos >= 0L ? "Done" : "Idle");
-            String avgDuration = avgNanos < 0L ? "?" : String.format(Locale.ROOT, "%.1fms", avgNanos / 1_000_000.0);
+            Minecraft mc = Minecraft.getInstance();
+            int unoccluded = mc.levelRenderer != null ? mc.levelRenderer.visibleSections.size() : 0;
+            String cullState = "Vanilla";
+            String avgDuration = "0.0ms";
 
             if (this.verbose) {
                 int busyPct = total > 0 ? (busy * 100) / total : 0;

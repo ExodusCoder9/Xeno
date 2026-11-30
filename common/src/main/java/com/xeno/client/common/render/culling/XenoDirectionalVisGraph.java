@@ -12,15 +12,18 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <https://gnu.org>.
  */
 
 package com.xeno.client.common.render.culling;
 
+import net.minecraft.client.renderer.chunk.VisibilitySet;
+import net.minecraft.core.Direction;
+
 public final class XenoDirectionalVisGraph {
     public static final long FULL_VISIBILITY_MASK = (1L << 36) - 1L;
     private static final int SECTION_VOLUME = 4096;
-    private static final int MIN_OPAQUE_TO_OCCLUDE = 64;
+    private static final int MIN_OPAQUE_TO_OCCLUDE = 8;
 
     private static final int STEP_X = 1;
     private static final int STEP_Z = 16;
@@ -34,16 +37,16 @@ public final class XenoDirectionalVisGraph {
     private static final int FACE_EAST = 5;
 
     private static final int[] OPPOSITE_FACE = {1, 0, 3, 2, 5, 4};
-
-    private static final int[] BASIS_OCTANT_MOVE_DIRS = {
-            (1 << FACE_WEST) | (1 << FACE_DOWN) | (1 << FACE_NORTH),
-            (1 << FACE_WEST) | (1 << FACE_UP) | (1 << FACE_NORTH),
-            (1 << FACE_WEST) | (1 << FACE_DOWN) | (1 << FACE_SOUTH),
-            (1 << FACE_EAST) | (1 << FACE_DOWN) | (1 << FACE_NORTH)
-    };
+    private static final Direction[] DIRECTIONS = Direction.values();
 
     private static final long[] SINGLE_FULL_MASK = {FULL_VISIBILITY_MASK};
     private static final long[] SINGLE_EMPTY_MASK = {0L};
+    private static final VisibilitySet FULL_VISIBILITY_SET = new VisibilitySet();
+    private static final VisibilitySet EMPTY_VISIBILITY_SET = new VisibilitySet();
+
+    static {
+        FULL_VISIBILITY_SET.setAll(true);
+    }
 
     private final long[] opaqueBits = new long[64];
     private final long[] visitedBits = new long[64];
@@ -76,11 +79,96 @@ public final class XenoDirectionalVisGraph {
         if (openFaces == 0) {
             return SINGLE_EMPTY_MASK;
         }
-        long[] masks = new long[4];
-        for (int i = 0; i < 4; i++) {
-            masks[i] = this.solveBasisOctant(BASIS_OCTANT_MOVE_DIRS[i], openFaces);
+
+        System.arraycopy(this.opaqueBits, 0, this.visitedBits, 0, 64);
+        long visibilityMask = 0L;
+
+        while (openFaces != 0) {
+            int seedFace = Integer.numberOfTrailingZeros(openFaces);
+            openFaces &= ~(1 << seedFace);
+
+            int minX = 0;
+            int minY = 0;
+            int minZ = 0;
+            int maxX = 15;
+            int maxY = 15;
+            int maxZ = 15;
+            switch (seedFace) {
+                case FACE_DOWN -> maxY = 0;
+                case FACE_UP -> minY = 15;
+                case FACE_NORTH -> maxZ = 0;
+                case FACE_SOUTH -> minZ = 15;
+                case FACE_WEST -> maxX = 0;
+                case FACE_EAST -> minX = 15;
+                default -> {
+                }
+            }
+
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        int idx = x | (z << 4) | (y << 8);
+                        if (!this.markVisited(idx)) {
+                            continue;
+                        }
+                        int touchedFaces = this.floodFill(idx);
+                        if (touchedFaces == 0x3F) {
+                            return SINGLE_FULL_MASK;
+                        }
+                        if (Integer.bitCount(touchedFaces) > 1) {
+                            visibilityMask |= pairVisibilityMask(touchedFaces);
+                            if (visibilityMask == FULL_VISIBILITY_MASK) {
+                                return SINGLE_FULL_MASK;
+                            }
+                        }
+                    }
+                }
+            }
         }
-        return masks;
+
+        return new long[]{visibilityMask};
+    }
+
+    public VisibilitySet toVisibilitySet(long[] masks) {
+        if (masks.length == 0) {
+            return EMPTY_VISIBILITY_SET;
+        }
+        long mask = masks[0];
+        if (mask == FULL_VISIBILITY_MASK) {
+            return FULL_VISIBILITY_SET;
+        }
+        if (mask == 0L) {
+            return EMPTY_VISIBILITY_SET;
+        }
+        VisibilitySet set = new VisibilitySet();
+        for (int f1 = 0; f1 < 6; f1++) {
+            int opp1 = OPPOSITE_FACE[f1];
+            Direction d1 = DIRECTIONS[f1];
+            for (int f2 = f1 + 1; f2 < 6; f2++) {
+                if (((mask >>> (f2 * 6 + opp1)) & 1L) != 0L) {
+                    set.set(d1, DIRECTIONS[f2], true);
+                }
+            }
+        }
+        return set;
+    }
+
+    private static long pairVisibilityMask(int touchedFaces) {
+        long mask = 0L;
+        int remaining = touchedFaces;
+        while (remaining != 0) {
+            int f1 = Integer.numberOfTrailingZeros(remaining);
+            remaining &= ~(1 << f1);
+            int opp1 = OPPOSITE_FACE[f1];
+            int others = remaining;
+            while (others != 0) {
+                int f2 = Integer.numberOfTrailingZeros(others);
+                others &= ~(1 << f2);
+                mask |= 1L << (f2 * 6 + opp1);
+                mask |= 1L << (f1 * 6 + OPPOSITE_FACE[f2]);
+            }
+        }
+        return mask;
     }
 
     private int computeOpenFacesMask() {
@@ -119,57 +207,6 @@ public final class XenoDirectionalVisGraph {
         return open;
     }
 
-    private long solveBasisOctant(int allowedMoves, int openFaces) {
-        int seedFaces = (~allowedMoves) & 0x3F & openFaces;
-        long mask = 0L;
-
-        while (seedFaces != 0) {
-            int originFace = Integer.numberOfTrailingZeros(seedFaces);
-            seedFaces &= ~(1 << originFace);
-
-            int minX = 0;
-            int minY = 0;
-            int minZ = 0;
-            int maxX = 15;
-            int maxY = 15;
-            int maxZ = 15;
-            switch (originFace) {
-                case FACE_DOWN -> maxY = 0;
-                case FACE_UP -> minY = 15;
-                case FACE_NORTH -> maxZ = 0;
-                case FACE_SOUTH -> minZ = 15;
-                case FACE_WEST -> maxX = 0;
-                case FACE_EAST -> minX = 15;
-                default -> {
-                }
-            }
-
-            System.arraycopy(this.opaqueBits, 0, this.visitedBits, 0, 64);
-            int touchedFaces = 0;
-
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    for (int x = minX; x <= maxX; x++) {
-                        int idx = x | (z << 4) | (y << 8);
-                        if (this.markVisited(idx)) {
-                            touchedFaces |= this.floodFill(idx, allowedMoves);
-                        }
-                    }
-                }
-            }
-
-            int enterMove = OPPOSITE_FACE[originFace];
-            while (touchedFaces != 0) {
-                int exitFace = Integer.numberOfTrailingZeros(touchedFaces);
-                touchedFaces &= ~(1 << exitFace);
-                mask |= 1L << (exitFace * 6 + enterMove);
-                mask |= 1L << (originFace * 6 + OPPOSITE_FACE[exitFace]);
-            }
-        }
-
-        return mask;
-    }
-
     private boolean markVisited(int idx) {
         int word = idx >>> 6;
         long bit = 1L << (idx & 63);
@@ -181,16 +218,10 @@ public final class XenoDirectionalVisGraph {
         return true;
     }
 
-    private int floodFill(int startIdx, int allowedMoves) {
+    private int floodFill(int startIdx) {
         int sp = 0;
         this.floodStack[sp++] = (short) startIdx;
         int reachedFaces = 0;
-        boolean moveDown = (allowedMoves & (1 << FACE_DOWN)) != 0;
-        boolean moveUp = (allowedMoves & (1 << FACE_UP)) != 0;
-        boolean moveNorth = (allowedMoves & (1 << FACE_NORTH)) != 0;
-        boolean moveSouth = (allowedMoves & (1 << FACE_SOUTH)) != 0;
-        boolean moveWest = (allowedMoves & (1 << FACE_WEST)) != 0;
-        boolean moveEast = (allowedMoves & (1 << FACE_EAST)) != 0;
 
         while (sp > 0) {
             int pos = this.floodStack[--sp] & 0xFFF;
@@ -200,37 +231,37 @@ public final class XenoDirectionalVisGraph {
 
             if (y == 0) {
                 reachedFaces |= 1 << FACE_DOWN;
-            } else if (moveDown && this.markVisited(pos - STEP_Y)) {
+            } else if (this.markVisited(pos - STEP_Y)) {
                 this.floodStack[sp++] = (short) (pos - STEP_Y);
             }
 
             if (y == 15) {
                 reachedFaces |= 1 << FACE_UP;
-            } else if (moveUp && this.markVisited(pos + STEP_Y)) {
+            } else if (this.markVisited(pos + STEP_Y)) {
                 this.floodStack[sp++] = (short) (pos + STEP_Y);
             }
 
             if (z == 0) {
                 reachedFaces |= 1 << FACE_NORTH;
-            } else if (moveNorth && this.markVisited(pos - STEP_Z)) {
+            } else if (this.markVisited(pos - STEP_Z)) {
                 this.floodStack[sp++] = (short) (pos - STEP_Z);
             }
 
             if (z == 15) {
                 reachedFaces |= 1 << FACE_SOUTH;
-            } else if (moveSouth && this.markVisited(pos + STEP_Z)) {
+            } else if (this.markVisited(pos + STEP_Z)) {
                 this.floodStack[sp++] = (short) (pos + STEP_Z);
             }
 
             if (x == 0) {
                 reachedFaces |= 1 << FACE_WEST;
-            } else if (moveWest && this.markVisited(pos - STEP_X)) {
+            } else if (this.markVisited(pos - STEP_X)) {
                 this.floodStack[sp++] = (short) (pos - STEP_X);
             }
 
             if (x == 15) {
                 reachedFaces |= 1 << FACE_EAST;
-            } else if (moveEast && this.markVisited(pos + STEP_X)) {
+            } else if (this.markVisited(pos + STEP_X)) {
                 this.floodStack[sp++] = (short) (pos + STEP_X);
             }
         }

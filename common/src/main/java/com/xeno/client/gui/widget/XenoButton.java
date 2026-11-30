@@ -28,11 +28,14 @@ public class XenoButton extends AbstractButton {
     public static final int DEFAULT_WIDTH = 200;
     public static final int DEFAULT_HEIGHT = 20;
 
-    private static final int BG_NORMAL      = 0xFF141126;
-    private static final int BG_HOVER       = 0x33A855F7;
-    private static final int BORDER_COLOR   = 0xFFA855F7;
-    private static final int TEXT_NORMAL    = 0xFF9333EA;
-    private static final int TEXT_HOVER     = 0xFFF3E8FF;
+    private static final int BG_NORMAL      = 0x8012121A;
+    private static final int BG_HOVER       = 0x991C1A29;
+    private static final int BG_DISABLED    = 0x50101016;
+    private static final int BORDER_NORMAL  = 0x22FFFFFF;
+    private static final int BORDER_HOVER   = 0x778B5CF6;
+    private static final int TEXT_NORMAL    = 0xFFE4E4E7;
+    private static final int TEXT_HOVER     = 0xFFFFFFFF;
+    private static final int TEXT_DISABLED  = 0xFF6B7280;
 
     private final OnPress onPress;
 
@@ -69,14 +72,15 @@ public class XenoButton extends AbstractButton {
         int h = this.getHeight();
         boolean hovered = this.isHoveredOrFocused();
 
-        int bgColor = hovered ? BG_HOVER : BG_NORMAL;
-        int textColor = hovered ? TEXT_HOVER : TEXT_NORMAL;
+        int bgColor = !this.active ? BG_DISABLED : (hovered ? BG_HOVER : BG_NORMAL);
+        int borderColor = !this.active ? 0x226B7280 : (hovered ? BORDER_HOVER : BORDER_NORMAL);
+        int textColor = !this.active ? TEXT_DISABLED : (hovered ? TEXT_HOVER : TEXT_NORMAL);
 
         graphics.fill(x, y, x + w, y + h, bgColor);
-
-        if (hovered) {
-            graphics.outline(x, y, w, h, BORDER_COLOR);
+        if (this.active) {
+            graphics.fill(x + 1, y + 1, x + w - 1, y + 2, hovered ? 0x26FFFFFF : 0x14FFFFFF);
         }
+        graphics.outline(x, y, w, h, borderColor);
 
         graphics.centeredText(
                 Minecraft.getInstance().font,

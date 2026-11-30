@@ -36,9 +36,9 @@ public final class XenoScroller extends AbstractContainerEventHandler implements
     public static final int DEFAULT_THUMB_WIDTH = 6;
     public static final int DEFAULT_THUMB_HEIGHT = 32;
 
-    private static final int TRACK_COLOR       = 0x40A855F7;
-    private static final int THUMB_COLOR        = 0xFFA855F7;
-    private static final int THUMB_HOVER_COLOR  = 0xFFC085FF;
+    private static final int TRACK_COLOR       = 0x1AFFFFFF;
+    private static final int THUMB_COLOR        = 0x668B5CF6;
+    private static final int THUMB_HOVER_COLOR  = 0xAA8B5CF6;
 
     private int x;
     private int y;

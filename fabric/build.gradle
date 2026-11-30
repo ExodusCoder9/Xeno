@@ -67,12 +67,6 @@ loom {
 			sourceSet sourceSets.client
 		}
 	}
-
-	runs {
-		client {
-			vmArg "-XX:StartFlightRecording=dumponexit=true,settings=profile,filename=xeno-client.jfr"
-		}
-	}
 }
 
 sourceSets.client {
