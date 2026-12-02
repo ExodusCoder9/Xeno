@@ -21,6 +21,7 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 
 public interface XenoCompiledSectionMeshExtension {
@@ -61,4 +62,8 @@ public interface XenoCompiledSectionMeshExtension {
     float xeno$maxY();
 
     float xeno$maxZ();
+
+    TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites();
+
+    int xeno$getActiveLayersMask();
 }

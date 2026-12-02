@@ -40,6 +40,12 @@ public final class XenoTranslucentQuadSorter {
         if (n == 0) {
             return null;
         }
+        final int bytesPerIndex = this.indexType.bytes;
+        final long byteSize = (long) n * 6L * bytesPerIndex;
+        final long pointer = target.reserve((int) byteSize);
+        if (n > 1 && XenoNativeSorter.sortAndWrite(this.quadCentroids, pointer, byteSize, n, camX, camY, camZ, bytesPerIndex)) {
+            return target.build();
+        }
         final ScratchBuffers scratch = SCRATCH.get();
         scratch.ensureCapacity(n);
         final int[] sortedQuads = scratch.sortedQuads;
@@ -50,9 +56,6 @@ public final class XenoTranslucentQuadSorter {
         } else {
             sortRadix32(this.quadCentroids, n, camX, camY, camZ, sortedQuads, scratch);
         }
-        final int bytesPerIndex = this.indexType.bytes;
-        final long byteSize = (long) n * 6L * bytesPerIndex;
-        final long pointer = target.reserve((int) byteSize);
         if (this.indexType == IndexType.SHORT) {
             writeIndicesShort(pointer, sortedQuads, n);
         } else {

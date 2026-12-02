@@ -162,15 +162,19 @@ public final class XenoModelRenderer {
     ) {
         int cacheValid = 0;
         int shouldRenderFaceCache = 0;
+        int partCount = parts.size();
 
-        for (BlockStateModelPart part : parts) {
-            for (Direction direction : DIRECTIONS) {
-                int cacheMask = 1 << direction.ordinal();
+        for (int p = 0; p < partCount; p++) {
+            BlockStateModelPart part = parts.get(p);
+            for (int d = 0; d < DIRECTIONS.length; d++) {
+                Direction direction = DIRECTIONS[d];
+                int cacheMask = 1 << d;
                 boolean validCacheForDirection = (cacheValid & cacheMask) != 0;
                 boolean shouldRenderFace = (shouldRenderFaceCache & cacheMask) != 0;
                 if (!validCacheForDirection || shouldRenderFace) {
                     List<BakedQuad> culledQuads = part.getQuads(direction);
-                    if (!culledQuads.isEmpty()) {
+                    int quadCount = culledQuads.size();
+                    if (quadCount > 0) {
                         if (!validCacheForDirection) {
                             shouldRenderFace = this.shouldRenderFace(level, state, direction, this.scratchPos.setWithOffset(pos, direction));
                             cacheValid |= cacheMask;
@@ -179,7 +183,8 @@ public final class XenoModelRenderer {
                             }
                         }
                         if (shouldRenderFace) {
-                            for (BakedQuad quad : culledQuads) {
+                            for (int q = 0; q < quadCount; q++) {
+                                BakedQuad quad = culledQuads.get(q);
                                 this.flipDiagonal = this.lighter.prepareQuadAmbientOcclusion(level, state, pos, quad, this.quadInstance);
                                 this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
                             }
@@ -188,7 +193,9 @@ public final class XenoModelRenderer {
                 }
             }
 
-            for (BakedQuad quad : part.getQuads(null)) {
+            List<BakedQuad> unculledQuads = part.getQuads(null);
+            for (int q = 0, qCount = unculledQuads.size(); q < qCount; q++) {
+                BakedQuad quad = unculledQuads.get(q);
                 this.flipDiagonal = this.lighter.prepareQuadAmbientOcclusion(level, state, pos, quad, this.quadInstance);
                 this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
             }
@@ -199,15 +206,19 @@ public final class XenoModelRenderer {
         this.flipDiagonal = false;
         int cacheValid = 0;
         int shouldRenderFaceCache = 0;
+        int partCount = parts.size();
 
-        for (BlockStateModelPart part : parts) {
-            for (Direction direction : DIRECTIONS) {
-                int cacheMask = 1 << direction.ordinal();
+        for (int p = 0; p < partCount; p++) {
+            BlockStateModelPart part = parts.get(p);
+            for (int d = 0; d < DIRECTIONS.length; d++) {
+                Direction direction = DIRECTIONS[d];
+                int cacheMask = 1 << d;
                 boolean validCacheForDirection = (cacheValid & cacheMask) != 0;
                 boolean shouldRenderFace = (shouldRenderFaceCache & cacheMask) != 0;
                 if (!validCacheForDirection || shouldRenderFace) {
                     List<BakedQuad> culledQuads = part.getQuads(direction);
-                    if (!culledQuads.isEmpty()) {
+                    int quadCount = culledQuads.size();
+                    if (quadCount > 0) {
                         BlockPos relativePos = this.scratchPos.setWithOffset(pos, direction);
                         if (!validCacheForDirection) {
                             shouldRenderFace = this.shouldRenderFace(level, state, direction, relativePos);
@@ -218,7 +229,8 @@ public final class XenoModelRenderer {
                         }
                         if (shouldRenderFace) {
                             int lightCoords = this.lighter.getLightCoords(state, level, relativePos);
-                            for (BakedQuad quad : culledQuads) {
+                            for (int q = 0; q < quadCount; q++) {
+                                BakedQuad quad = culledQuads.get(q);
                                 this.lighter.prepareQuadFlat(level, state, pos, lightCoords, quad, this.quadInstance);
                                 this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
                             }
@@ -227,7 +239,9 @@ public final class XenoModelRenderer {
                 }
             }
 
-            for (BakedQuad quad : part.getQuads(null)) {
+            List<BakedQuad> unculledQuads = part.getQuads(null);
+            for (int q = 0, qCount = unculledQuads.size(); q < qCount; q++) {
+                BakedQuad quad = unculledQuads.get(q);
                 this.lighter.prepareQuadFlat(level, state, pos, -1, quad, this.quadInstance);
                 this.putQuadWithTint(output, x, y, z, level, state, pos, quad);
             }

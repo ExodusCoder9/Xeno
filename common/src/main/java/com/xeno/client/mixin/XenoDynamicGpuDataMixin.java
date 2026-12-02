@@ -41,9 +41,9 @@ public abstract class XenoDynamicGpuDataMixin implements XenoDynamicGpuDataExten
     }
 
     @Override
-    public GpuBufferSlice xeno$writeChunkSectionsRaw(int count, int[] xyz, float[] visibility) {
+    public GpuBufferSlice xeno$writeChunkSectionsRaw(int count, long xyzAddr, long visibilityAddr) {
         return ((XenoDynamicGpuDataStorageMappedExtension) this.chunkSections)
-            .xeno$writeChunkSectionInfosRaw(count, xyz, visibility);
+            .xeno$writeChunkSectionInfosRaw(count, xyzAddr, visibilityAddr);
     }
 
     @Override
@@ -52,10 +52,10 @@ public abstract class XenoDynamicGpuDataMixin implements XenoDynamicGpuDataExten
         int groupCount,
         int[] groupOffsets,
         int[] groupCounts,
-        int[] drawInts,
+        long drawsAddr,
         GpuBufferSlice[] outSlices
     ) {
         ((XenoDynamicGpuDataStorageMappedExtension) this.chunkSectionsCommandBuffer)
-            .xeno$writeIndexedDrawsRaw(totalDraws, groupCount, groupOffsets, groupCounts, drawInts, outSlices);
+            .xeno$writeIndexedDrawsRaw(totalDraws, groupCount, groupOffsets, groupCounts, drawsAddr, outSlices);
     }
 }

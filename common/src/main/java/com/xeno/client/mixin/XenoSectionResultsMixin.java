@@ -20,6 +20,7 @@ package com.xeno.client.mixin;
 import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -40,6 +41,9 @@ public abstract class XenoSectionResultsMixin implements XenoSectionResultsExten
 
     @Unique
     private float xeno$maxX, xeno$maxY, xeno$maxZ;
+
+    @Unique
+    private TextureAtlasSprite @Nullable [] xeno$animatedSprites;
 
     @Override
     public int @Nullable [] xeno$getFacingRanges(ChunkSectionLayer layer) {
@@ -111,5 +115,15 @@ public abstract class XenoSectionResultsMixin implements XenoSectionResultsExten
     @Override
     public float xeno$maxZ() {
         return this.xeno$maxZ;
+    }
+
+    @Override
+    public TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites() {
+        return this.xeno$animatedSprites;
+    }
+
+    @Override
+    public void xeno$setAnimatedSprites(TextureAtlasSprite @Nullable [] sprites) {
+        this.xeno$animatedSprites = sprites;
     }
 }

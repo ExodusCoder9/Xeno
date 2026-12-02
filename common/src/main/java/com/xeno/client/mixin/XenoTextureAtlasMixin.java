@@ -18,6 +18,7 @@
 package com.xeno.client.mixin;
 
 import com.xeno.client.common.render.texture.XenoSpriteFinder;
+import com.xeno.client.common.render.texture.XenoSpriteTracker;
 import com.xeno.client.common.render.texture.XenoTextureAtlasExtension;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -28,6 +29,7 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
@@ -55,5 +57,10 @@ public abstract class XenoTextureAtlasMixin implements XenoTextureAtlasExtension
     @Inject(method = "upload", at = @At("RETURN"))
     private void xeno$onUpload(SpriteLoader.Preparations preparations, CallbackInfo ci) {
         this.xeno$spriteFinder = null;
+    }
+
+    @Inject(method = "getSprite", at = @At("RETURN"))
+    private void xeno$markSpriteActive(CallbackInfoReturnable<TextureAtlasSprite> cir) {
+        XenoSpriteTracker.markActive(cir.getReturnValue());
     }
 }

@@ -29,6 +29,7 @@ import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.TranslucencyPointOfView;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
@@ -96,11 +97,26 @@ public abstract class XenoCompiledSectionMeshMixin implements XenoCompiledSectio
     @Unique
     private float xeno$maxX, xeno$maxY, xeno$maxZ;
 
+    @Unique
+    private TextureAtlasSprite @Nullable [] xeno$animatedSprites;
+
+    @Unique
+    private int xeno$activeLayersMask;
+
     @Inject(method = "<init>", at = @At("RETURN"))
     private void xeno$copySectionData(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, long compileTaskStartTimeNs, CallbackInfo ci) {
+        ChunkSectionLayer[] layers = ChunkSectionLayer.values();
+        int activeMask = 0;
+        for (int i = 0; i < layers.length; i++) {
+            if (results.renderedLayers.containsKey(layers[i])) {
+                activeMask |= 1 << i;
+            }
+        }
+        this.xeno$activeLayersMask = activeMask;
+
         if ((Object) results instanceof XenoSectionResultsExtension ext) {
             this.xeno$directionalMasks = ext.xeno$getDirectionalMasks();
-            ChunkSectionLayer[] layers = ChunkSectionLayer.values();
+            this.xeno$animatedSprites = ext.xeno$getAnimatedSprites();
             for (int i = 0; i < layers.length; i++) {
                 int[] ranges = ext.xeno$getFacingRanges(layers[i]);
                 if (ranges != null) {
@@ -123,6 +139,9 @@ public abstract class XenoCompiledSectionMeshMixin implements XenoCompiledSectio
         }
 
         if (this.xeno$directionalMasks != null) {
+            if (this.xeno$directionalMasks.length > 0) {
+                this.xeno$visibilityMask = this.xeno$directionalMasks[0];
+            }
             return;
         }
         long mask = 0L;
@@ -279,5 +298,15 @@ public abstract class XenoCompiledSectionMeshMixin implements XenoCompiledSectio
     @Override
     public float xeno$maxZ() {
         return this.xeno$maxZ;
+    }
+
+    @Override
+    public TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites() {
+        return this.xeno$animatedSprites;
+    }
+
+    @Override
+    public int xeno$getActiveLayersMask() {
+        return this.xeno$activeLayersMask;
     }
 }

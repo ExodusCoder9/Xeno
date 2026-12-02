@@ -22,10 +22,11 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.xeno.client.common.memory.MemoryAccess;
 import com.xeno.client.common.render.XenoDynamicGpuDataExtension;
 import com.xeno.client.common.render.chunk.XenoSectionLayerBuffer;
 import com.xeno.client.common.render.texture.XenoCompiledSectionMeshExtension;
-import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import com.xeno.client.common.render.texture.XenoSpriteTracker;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -36,6 +37,7 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.state.OptionsRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -101,19 +103,34 @@ public abstract class XenoDrawPrepMixin {
     private final ArrayList<GroupScratch>[] xeno$layerGroups = createLayerScratchArrays();
 
     @Unique
-    private final Int2ObjectOpenHashMap<GroupScratch> xeno$groupMap = new Int2ObjectOpenHashMap<>();
+    private int[] xeno$groupKeys = new int[256];
+
+    @Unique
+    private GroupScratch[] xeno$groupVals = new GroupScratch[256];
+
+    @Unique
+    private int[] xeno$groupTouched = new int[256];
+
+    @Unique
+    private int xeno$groupTouchedCount = 0;
 
     @Unique
     private final ArrayList<GroupScratch> xeno$groupPool = new ArrayList<>();
 
     @Unique
-    private int[] xeno$sectionXyz = new int[4096 * 3];
+    private int xeno$sectionCapacity = 4096;
 
     @Unique
-    private float[] xeno$sectionVis = new float[4096];
+    private long xeno$sectionXyzAddr = MemoryAccess.allocateMemory(4096L * 12L);
 
     @Unique
-    private int[] xeno$packedDraws = new int[4096 * 5];
+    private long xeno$sectionVisAddr = MemoryAccess.allocateMemory(4096L * 4L);
+
+    @Unique
+    private int xeno$packedDrawsCapacity = 4096;
+
+    @Unique
+    private long xeno$packedDrawsAddr = MemoryAccess.allocateMemory(4096L * 20L);
 
     @Unique
     private int[] xeno$groupOffsets = new int[64];
@@ -144,6 +161,75 @@ public abstract class XenoDrawPrepMixin {
     }
 
     @Unique
+    private GroupScratch findGroup(int key) {
+        int[] keys = this.xeno$groupKeys;
+        GroupScratch[] vals = this.xeno$groupVals;
+        int mask = keys.length - 1;
+        int slot = (key * 0x9E3779B9) & mask;
+        while (true) {
+            GroupScratch v = vals[slot];
+            if (v == null) {
+                return null;
+            }
+            if (keys[slot] == key) {
+                return v;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    @Unique
+    private void insertGroup(int key, GroupScratch val) {
+        if ((this.xeno$groupTouchedCount + 1) * 2 >= this.xeno$groupKeys.length) {
+            int newCap = this.xeno$groupKeys.length << 1;
+            int[] oldKeys = this.xeno$groupKeys;
+            GroupScratch[] oldVals = this.xeno$groupVals;
+            int[] oldTouched = this.xeno$groupTouched;
+            int oldCount = this.xeno$groupTouchedCount;
+            int[] newKeys = new int[newCap];
+            GroupScratch[] newVals = new GroupScratch[newCap];
+            int[] newTouched = new int[newCap];
+            int mask = newCap - 1;
+            for (int i = 0; i < oldCount; i++) {
+                int oldSlot = oldTouched[i];
+                int k = oldKeys[oldSlot];
+                GroupScratch v = oldVals[oldSlot];
+                int slot = (k * 0x9E3779B9) & mask;
+                while (newVals[slot] != null) {
+                    slot = (slot + 1) & mask;
+                }
+                newKeys[slot] = k;
+                newVals[slot] = v;
+                newTouched[i] = slot;
+            }
+            this.xeno$groupKeys = newKeys;
+            this.xeno$groupVals = newVals;
+            this.xeno$groupTouched = newTouched;
+        }
+        int[] keys = this.xeno$groupKeys;
+        GroupScratch[] vals = this.xeno$groupVals;
+        int mask = keys.length - 1;
+        int slot = (key * 0x9E3779B9) & mask;
+        while (vals[slot] != null) {
+            slot = (slot + 1) & mask;
+        }
+        keys[slot] = key;
+        vals[slot] = val;
+        this.xeno$groupTouched[this.xeno$groupTouchedCount++] = slot;
+    }
+
+    @Unique
+    private void clearGroupTable() {
+        GroupScratch[] vals = this.xeno$groupVals;
+        int[] touched = this.xeno$groupTouched;
+        int count = this.xeno$groupTouchedCount;
+        for (int i = 0; i < count; i++) {
+            vals[touched[i]] = null;
+        }
+        this.xeno$groupTouchedCount = 0;
+    }
+
+    @Unique
     private GroupScratch obtainGroup(
         int poolIdx,
         ChunkSectionLayer layer,
@@ -166,6 +252,33 @@ public abstract class XenoDrawPrepMixin {
         return g;
     }
 
+    @Unique
+    private void xeno$markVisibleSectionSprites() {
+        ObjectArrayList<SectionRenderDispatcher.RenderSection> sections = this.visibleSections;
+        Object[] rawSections = sections.elements();
+        int sectionCount = sections.size();
+        for (int s = 0; s < sectionCount; s++) {
+            SectionMesh mesh = ((SectionRenderDispatcher.RenderSection) rawSections[s]).getSectionMesh();
+            if (mesh instanceof XenoCompiledSectionMeshExtension ext) {
+                TextureAtlasSprite[] animSprites = ext.xeno$getAnimatedSprites();
+                if (animSprites != null) {
+                    for (int a = 0; a < animSprites.length; a++) {
+                        XenoSpriteTracker.markActive(animSprites[a]);
+                    }
+                }
+            }
+        }
+    }
+
+    @Inject(method = "prepareChunkRenders", at = @At("HEAD"))
+    private void xeno$markVisibleSpritesNonIndirect(
+        Matrix4fc modelViewMatrix,
+        boolean respectTranslucentOrder,
+        CallbackInfoReturnable<ChunkSectionsToRender> cir
+    ) {
+        this.xeno$markVisibleSectionSprites();
+    }
+
     @Inject(method = "prepareChunkRendersIndirect", at = @At("HEAD"), cancellable = true)
     private void xeno$prepareChunkRendersIndirectFast(
         Matrix4fc modelViewMatrix,
@@ -174,6 +287,7 @@ public abstract class XenoDrawPrepMixin {
     ) {
         DynamicGpuData dynamicGpuData = RenderSystem.getDynamicUniforms();
         if (!((Object) dynamicGpuData instanceof XenoDynamicGpuDataExtension dynExt) || !dynExt.xeno$supportsZeroAllocIndirect()) {
+            this.xeno$markVisibleSectionSprites();
             return;
         }
 
@@ -192,7 +306,7 @@ public abstract class XenoDrawPrepMixin {
 
         if (dispatcher == null) {
             GpuBufferSlice terrainUbo = dynamicGpuData.writeTerrainTransform(modelViewMatrix, atlasW, atlasH);
-            GpuBufferSlice secInfoSlice = dynExt.xeno$writeChunkSectionsRaw(0, this.xeno$sectionXyz, this.xeno$sectionVis);
+            GpuBufferSlice secInfoSlice = dynExt.xeno$writeChunkSectionsRaw(0, this.xeno$sectionXyzAddr, this.xeno$sectionVisAddr);
             cir.setReturnValue(new ChunkSectionsToRender.DrawIndirect(terrainUbo, outGroups, 0, secInfoSlice));
             return;
         }
@@ -200,8 +314,7 @@ public abstract class XenoDrawPrepMixin {
         int sectionInfoCount = 0;
         int maxIndexCount = 0;
         int poolUsed = 0;
-        Int2ObjectOpenHashMap<GroupScratch> groupMap = this.xeno$groupMap;
-        groupMap.clear();
+        this.clearGroupTable();
 
         dispatcher.lock();
         try {
@@ -215,12 +328,25 @@ public abstract class XenoDrawPrepMixin {
             double camZ = camPos.z;
 
             ObjectArrayList<SectionRenderDispatcher.RenderSection> sections = this.visibleSections;
+            Object[] rawSections = sections.elements();
             int sectionCount = sections.size();
 
             for (int s = 0; s < sectionCount; s++) {
-                SectionRenderDispatcher.RenderSection section = sections.get(s);
+                SectionRenderDispatcher.RenderSection section = (SectionRenderDispatcher.RenderSection) rawSections[s];
                 SectionMesh mesh = section.getSectionMesh();
                 if (!(mesh instanceof XenoCompiledSectionMeshExtension ext)) {
+                    continue;
+                }
+
+                TextureAtlasSprite[] animSprites = ext.xeno$getAnimatedSprites();
+                if (animSprites != null) {
+                    for (int a = 0; a < animSprites.length; a++) {
+                        XenoSpriteTracker.markActive(animSprites[a]);
+                    }
+                }
+
+                int layerMask = ext.xeno$getActiveLayersMask();
+                if (layerMask == 0) {
                     continue;
                 }
 
@@ -256,7 +382,9 @@ public abstract class XenoDrawPrepMixin {
 
                 int sectionInfoIndex = -1;
 
-                for (int l = 0; l < layers.length; l++) {
+                while (layerMask != 0) {
+                    int l = Integer.numberOfTrailingZeros(layerMask);
+                    layerMask &= layerMask - 1;
                     ChunkSectionLayer layer = layers[l];
                     if (!ext.xeno$ensureLayerSlice(l, layer, dispatcher)) {
                         continue;
@@ -264,16 +392,18 @@ public abstract class XenoDrawPrepMixin {
 
                     if (sectionInfoIndex == -1) {
                         sectionInfoIndex = sectionInfoCount++;
-                        if (sectionInfoCount > this.xeno$sectionVis.length) {
-                            int newCap = this.xeno$sectionVis.length << 1;
-                            this.xeno$sectionVis = Arrays.copyOf(this.xeno$sectionVis, newCap);
-                            this.xeno$sectionXyz = Arrays.copyOf(this.xeno$sectionXyz, newCap * 3);
+                        if (sectionInfoCount > this.xeno$sectionCapacity) {
+                            int newCap = this.xeno$sectionCapacity << 1;
+                            this.xeno$sectionCapacity = newCap;
+                            this.xeno$sectionVisAddr = MemoryAccess.reallocateMemory(this.xeno$sectionVisAddr, (long) newCap * 4L);
+                            this.xeno$sectionXyzAddr = MemoryAccess.reallocateMemory(this.xeno$sectionXyzAddr, (long) newCap * 12L);
                         }
-                        int i3 = sectionInfoIndex * 3;
-                        this.xeno$sectionXyz[i3] = ox;
-                        this.xeno$sectionXyz[i3 + 1] = oy;
-                        this.xeno$sectionXyz[i3 + 2] = oz;
-                        this.xeno$sectionVis[sectionInfoIndex] = section.getVisibility(nowMs, fadeInMs);
+                        long i12 = (long) sectionInfoIndex * 12L;
+                        long xyzBase = this.xeno$sectionXyzAddr + i12;
+                        MemoryAccess.putInt(xyzBase, ox);
+                        MemoryAccess.putInt(xyzBase + 4L, oy);
+                        MemoryAccess.putInt(xyzBase + 8L, oz);
+                        MemoryAccess.putFloat(this.xeno$sectionVisAddr + (long) sectionInfoIndex * 4L, section.getVisibility(nowMs, fadeInMs));
                     }
 
                     int key = ext.xeno$getDrawGroupKey(l);
@@ -286,7 +416,7 @@ public abstract class XenoDrawPrepMixin {
                         }
                         lastTranslucentKey = key;
                     } else {
-                        drawGroup = groupMap.get(key);
+                        drawGroup = this.findGroup(key);
                     }
 
                     if (drawGroup == null) {
@@ -299,7 +429,7 @@ public abstract class XenoDrawPrepMixin {
                         );
                         layerGroups[l].add(drawGroup);
                         if (!isTranslucent || !respectTranslucentOrder) {
-                            groupMap.put(key, drawGroup);
+                            this.insertGroup(key, drawGroup);
                         }
                     }
 
@@ -357,7 +487,7 @@ public abstract class XenoDrawPrepMixin {
             }
         } finally {
             dispatcher.unlock();
-            groupMap.clear();
+            this.clearGroupTable();
         }
 
         int totalDraws = 0;
@@ -377,13 +507,15 @@ public abstract class XenoDrawPrepMixin {
             this.xeno$groupCounts = new int[newCap];
             this.xeno$groupSlices = new GpuBufferSlice[newCap];
         }
-        if (totalDraws * 5 > this.xeno$packedDraws.length) {
-            this.xeno$packedDraws = new int[Math.max(totalDraws * 5, this.xeno$packedDraws.length << 1)];
+        if (totalDraws > this.xeno$packedDrawsCapacity) {
+            int newCap = Math.max(totalDraws, this.xeno$packedDrawsCapacity << 1);
+            this.xeno$packedDrawsCapacity = newCap;
+            this.xeno$packedDrawsAddr = MemoryAccess.reallocateMemory(this.xeno$packedDrawsAddr, (long) newCap * 20L);
         }
 
         int[] groupOffsets = this.xeno$groupOffsets;
         int[] groupCounts = this.xeno$groupCounts;
-        int[] packedDraws = this.xeno$packedDraws;
+        long packedDrawsAddr = this.xeno$packedDrawsAddr;
         int groupCursor = 0;
         int drawCursor = 0;
 
@@ -403,23 +535,23 @@ public abstract class XenoDrawPrepMixin {
                 if (reverseTranslucent) {
                     for (int d = count - 1; d >= 0; d--) {
                         int s5 = d * 5;
-                        int dst5 = drawCursor * 5;
-                        packedDraws[dst5] = src[s5];
-                        packedDraws[dst5 + 1] = src[s5 + 1];
-                        packedDraws[dst5 + 2] = src[s5 + 2];
-                        packedDraws[dst5 + 3] = src[s5 + 3];
-                        packedDraws[dst5 + 4] = src[s5 + 4];
+                        long dstAddr = packedDrawsAddr + (long) drawCursor * 20L;
+                        MemoryAccess.putInt(dstAddr, src[s5]);
+                        MemoryAccess.putInt(dstAddr + 4L, src[s5 + 1]);
+                        MemoryAccess.putInt(dstAddr + 8L, src[s5 + 2]);
+                        MemoryAccess.putInt(dstAddr + 12L, src[s5 + 3]);
+                        MemoryAccess.putInt(dstAddr + 16L, src[s5 + 4]);
                         drawCursor++;
                     }
                 } else {
-                    System.arraycopy(src, 0, packedDraws, drawCursor * 5, count * 5);
+                    MemoryAccess.copyFromIntArray(src, 0, packedDrawsAddr + (long) drawCursor * 20L, count * 5);
                     drawCursor += count;
                 }
             }
         }
 
         GpuBufferSlice[] groupSlices = this.xeno$groupSlices;
-        dynExt.xeno$writeIndexedDrawsRaw(totalDraws, groupCursor, groupOffsets, groupCounts, packedDraws, groupSlices);
+        dynExt.xeno$writeIndexedDrawsRaw(totalDraws, groupCursor, groupOffsets, groupCounts, packedDrawsAddr, groupSlices);
 
         groupCursor = 0;
         for (int l = 0; l < layers.length; l++) {
@@ -443,7 +575,7 @@ public abstract class XenoDrawPrepMixin {
         }
 
         GpuBufferSlice terrainUbo = dynamicGpuData.writeTerrainTransform(modelViewMatrix, atlasW, atlasH);
-        GpuBufferSlice sectionInfoSlice = dynExt.xeno$writeChunkSectionsRaw(sectionInfoCount, this.xeno$sectionXyz, this.xeno$sectionVis);
+        GpuBufferSlice sectionInfoSlice = dynExt.xeno$writeChunkSectionsRaw(sectionInfoCount, this.xeno$sectionXyzAddr, this.xeno$sectionVisAddr);
         if (maxIndexCount > 0) {
             RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).requestIndexCount(maxIndexCount);
         }

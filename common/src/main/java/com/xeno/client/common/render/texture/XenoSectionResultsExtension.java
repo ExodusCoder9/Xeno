@@ -18,6 +18,7 @@
 package com.xeno.client.common.render.texture;
 
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 
 public interface XenoSectionResultsExtension {
@@ -44,4 +45,8 @@ public interface XenoSectionResultsExtension {
     float xeno$maxY();
 
     float xeno$maxZ();
+
+    TextureAtlasSprite @Nullable [] xeno$getAnimatedSprites();
+
+    void xeno$setAnimatedSprites(TextureAtlasSprite @Nullable [] sprites);
 }

@@ -6,3 +6,8 @@ accessible field net/minecraft/client/renderer/LevelRenderer visibleSections Lit
 accessible class net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup
 accessible method net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup <init> (Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lcom/mojang/renderpearl/api/pipeline/IndexType;Ljava/util/List;)V
 accessible method net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup draws ()Ljava/util/List;
+accessible field com/mojang/blaze3d/vertex/CompactVectorArray contents [F
+accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible method net/minecraft/world/level/chunk/PalettedContainer$Data storage ()Lnet/minecraft/util/BitStorage;
+accessible method net/minecraft/world/level/chunk/PalettedContainer$Data palette ()Lnet/minecraft/world/level/chunk/Palette;

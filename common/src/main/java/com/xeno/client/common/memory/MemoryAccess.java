@@ -46,6 +46,12 @@ public final class MemoryAccess {
     private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
     @Deprecated(since="0.1.0", forRemoval=true)
     private static final long BUFFER_ADDRESS_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long INT_ARRAY_BASE_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long FLOAT_ARRAY_BASE_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long LONG_ARRAY_BASE_OFFSET;
 
     static {
         try {
@@ -53,6 +59,9 @@ public final class MemoryAccess {
             field.setAccessible(true);
             UNSAFE = (Unsafe) field.get(null);
             BUFFER_ADDRESS_OFFSET = UNSAFE.objectFieldOffset(java.nio.Buffer.class.getDeclaredField("address"));
+            INT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(int[].class);
+            FLOAT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(float[].class);
+            LONG_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(long[].class);
         } catch (NoSuchFieldException | IllegalAccessException e) {
             throw new RuntimeException("Strange! , Couldn't obtain reference to sun.misc.unsafe ", e);
         }
@@ -116,6 +125,11 @@ public final class MemoryAccess {
     }
 
     @Deprecated(since="0.1.0", forRemoval=true)
+    public static byte getByte(long address) {
+        return UNSAFE.getByte(null, address);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
     public static void putLong(long address, long value) {
         UNSAFE.putLong(null, address, value);
     }
@@ -146,6 +160,46 @@ public final class MemoryAccess {
         final int f2 = Float.floatToRawIntBits(second);
         long packed = ((long) f2 << 32) | (f1 & 0xFFFFFFFFL);
         return IS_LITTLE_ENDIAN ? packed : Long.reverseBytes(((long) f1 << 32) | (f2 & 0xFFFFFFFFL));
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static long allocateMemory(long bytes) {
+        return UNSAFE.allocateMemory(bytes);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static long reallocateMemory(long address, long bytes) {
+        return address == 0L ? UNSAFE.allocateMemory(bytes) : UNSAFE.reallocateMemory(address, bytes);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyMemory(long srcAddress, long dstAddress, long bytes) {
+        UNSAFE.copyMemory(null, srcAddress, null, dstAddress, bytes);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void setMemory(long address, long bytes, byte value) {
+        UNSAFE.setMemory(null, address, bytes, value);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyFromFloatArray(float[] src, int srcOffset, long dstAddress, int floatCount) {
+        UNSAFE.copyMemory(src, FLOAT_ARRAY_BASE_OFFSET + (long) srcOffset * 4L, null, dstAddress, (long) floatCount * 4L);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyFromIntArray(int[] src, int srcOffset, long dstAddress, int intCount) {
+        UNSAFE.copyMemory(src, INT_ARRAY_BASE_OFFSET + (long) srcOffset * 4L, null, dstAddress, (long) intCount * 4L);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyToIntArray(long srcAddress, int[] dst, int dstOffset, int intCount) {
+        UNSAFE.copyMemory(null, srcAddress, dst, INT_ARRAY_BASE_OFFSET + (long) dstOffset * 4L, (long) intCount * 4L);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyFromLongArray(long[] src, int srcOffset, long dstAddress, int longCount) {
+        UNSAFE.copyMemory(src, LONG_ARRAY_BASE_OFFSET + (long) srcOffset * 8L, null, dstAddress, (long) longCount * 8L);
     }
 
     @Deprecated(since="0.1.0", forRemoval=true)

@@ -54,7 +54,7 @@ public final class XenoVideoSettingsScreen extends Screen {
     public enum PerformanceImpact {
         LOW("xeno.options.impact.low", 0xFF4ADE80),
         MEDIUM("xeno.options.impact.medium", 0xFFFACC15),
-        HIGH("xeno.options.impact.high", 0xFF8B5CF6);
+        HIGH("xeno.options.impact.high", 0xFFEF4444);
 
         private final Component label;
         private final int color;
@@ -85,15 +85,19 @@ public final class XenoVideoSettingsScreen extends Screen {
     private final Screen lastScreen;
     private final Options options;
 
-    private final int oldMipmaps;
-    private final int oldAnisotropyBit;
-    private final TextureFilteringMethod oldTextureFiltering;
+    private int oldMipmaps;
+    private int oldAnisotropyBit;
+    private TextureFilteringMethod oldTextureFiltering;
 
     private final List<XenoTab> tabs = new ArrayList<>();
     private int currentTab = 0;
 
     private final List<OptionEntry> currentTabOptions = new ArrayList<>();
     private final Map<OptionInstance<?>, Object> pendingChanges = new HashMap<>();
+
+    private boolean pendingAnimationCulling;
+    private boolean pendingNativeOcclusion;
+    private boolean pendingGlNoError;
 
     private Monitor resolutionMonitor;
     private int pendingResolution = -1;
@@ -119,6 +123,9 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.oldMipmaps = options.mipmapLevels().get();
         this.oldAnisotropyBit = options.maxAnisotropyBit().get();
         this.oldTextureFiltering = options.textureFiltering().get();
+        this.pendingAnimationCulling = XenoConfig.isAnimationCulling();
+        this.pendingNativeOcclusion = XenoConfig.isNativeOcclusionCulling();
+        this.pendingGlNoError = XenoConfig.isGlNoErrorContext();
     }
 
     @Override
@@ -252,9 +259,27 @@ public final class XenoVideoSettingsScreen extends Screen {
 
     private void markOptionChanged(OptionInstance<?> option, Object value) {
         this.pendingChanges.put(option, value);
-        if (option != this.options.graphicsPreset()) {
+        if (isPresetControlledOption(option)) {
             setGraphicsPresetToCustom();
         }
+    }
+
+    private boolean isPresetControlledOption(OptionInstance<?> option) {
+        return option == this.options.biomeBlendRadius()
+                || option == this.options.renderDistance()
+                || option == this.options.simulationDistance()
+                || option == this.options.ambientOcclusion()
+                || option == this.options.cloudStatus()
+                || option == this.options.particles()
+                || option == this.options.mipmapLevels()
+                || option == this.options.entityShadows()
+                || option == this.options.entityDistanceScaling()
+                || option == this.options.cloudRange()
+                || option == this.options.cutoutLeaves()
+                || option == this.options.improvedTransparency()
+                || option == this.options.weatherRadius()
+                || option == this.options.maxAnisotropyBit()
+                || option == this.options.textureFiltering();
     }
 
     private void setGraphicsPresetToCustom() {
@@ -323,7 +348,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.currentTabOptions.clear();
 
         if (tabIndex == 0) {
-            addCycle(this.options.preferredGraphicsBackend(), "graphics_api", PerformanceImpact.MEDIUM);
+            addCycle(this.options.preferredGraphicsBackend(), "graphics_api", PerformanceImpact.HIGH);
             addResolution();
             addDoubleSlider(this.options.gamma(), "brightness", 0.0, 1.0, PerformanceImpact.LOW);
             addCycle(this.options.guiScale(), "gui_scale", PerformanceImpact.LOW);
@@ -337,30 +362,39 @@ public final class XenoVideoSettingsScreen extends Screen {
             addToggle(this.options.ambientOcclusion(), "smooth_lighting", PerformanceImpact.MEDIUM);
             addCycle(this.options.cloudStatus(), "clouds", PerformanceImpact.LOW);
             addSlider(this.options.cloudRange(), "cloud_distance", 2, 128, PerformanceImpact.LOW);
-            addCycle(this.options.biomeBlendRadius(), "biome_blend", PerformanceImpact.LOW);
+            addCycle(this.options.biomeBlendRadius(), "biome_blend", PerformanceImpact.MEDIUM);
             addCycle(this.options.particles(), "particles", PerformanceImpact.MEDIUM);
             addCycle(this.options.mipmapLevels(), "mipmap", PerformanceImpact.LOW);
             addToggle(this.options.cutoutLeaves(), "cutout_leaves", PerformanceImpact.MEDIUM);
-            addToggle(this.options.improvedTransparency(), "improved_transparency", PerformanceImpact.MEDIUM);
+            addToggle(this.options.improvedTransparency(), "improved_transparency", PerformanceImpact.HIGH);
             addToggle(this.options.vignette(), "vignette", PerformanceImpact.LOW);
             addToggle(this.options.entityShadows(), "entity_shadows", PerformanceImpact.LOW);
-            addSlider(this.options.weatherRadius(), "weather_radius", 2, 10, PerformanceImpact.MEDIUM);
+            addSlider(this.options.weatherRadius(), "weather_radius", 3, 10, PerformanceImpact.MEDIUM);
 
         } else if (tabIndex == 2) {
-            addSlider(this.options.renderDistance(), "render_distance", 2, 32, PerformanceImpact.MEDIUM);
-            addSlider(this.options.simulationDistance(), "simulation_distance", 5, 32, PerformanceImpact.MEDIUM);
+            addSlider(this.options.renderDistance(), "render_distance", 2, 32, PerformanceImpact.HIGH);
+            addSlider(this.options.simulationDistance(), "simulation_distance", 5, 32, PerformanceImpact.HIGH);
             addDoubleToggle(this.options.chunkSectionFadeInTime(), "chunk_fade_time", PerformanceImpact.LOW);
-            addDoubleSlider(this.options.entityDistanceScaling(), "entity_distance", 0.5, 5.0, PerformanceImpact.MEDIUM);
+            addDoubleSlider(this.options.entityDistanceScaling(), "entity_distance", 0.5, 5.0, PerformanceImpact.HIGH);
             addCycle(this.options.prioritizeChunkUpdates(), "priority_chunk_updates", PerformanceImpact.MEDIUM);
             addCycle(this.options.inactivityFpsLimit(), "inactivity_fps_limit", PerformanceImpact.LOW);
             addDirectToggle(
+                    "animate_only_visible_textures",
+                    PerformanceImpact.MEDIUM,
+                    () -> this.pendingAnimationCulling,
+                    val -> this.pendingAnimationCulling = val
+            );
+            addDirectToggle(
+                    "native_occlusion_culling",
+                    PerformanceImpact.HIGH,
+                    () -> this.pendingNativeOcclusion,
+                    val -> this.pendingNativeOcclusion = val
+            );
+            addDirectToggle(
                     "gl_no_error",
                     PerformanceImpact.LOW,
-                    XenoConfig::isGlNoErrorContext,
-                    val -> {
-                        XenoConfig.setGlNoErrorContext(val);
-                        this.warningBannerTime = System.currentTimeMillis() + 5000;
-                    },
+                    () -> this.pendingGlNoError,
+                    val -> this.pendingGlNoError = val,
                     () -> getOptionValue(this.options.preferredGraphicsBackend()) != PreferredGraphicsApi.VULKAN
             );
 
@@ -369,8 +403,8 @@ public final class XenoVideoSettingsScreen extends Screen {
             addToggle(this.options.showAutosaveIndicator(), "autosave_indicator", PerformanceImpact.LOW);
 
         } else if (tabIndex == 4) {
-            addCycle(this.options.textureFiltering(), "texture_filtering", PerformanceImpact.LOW);
-            addCycle(this.options.maxAnisotropyBit(), "anisotropic_value", PerformanceImpact.LOW);
+            addCycle(this.options.textureFiltering(), "texture_filtering", PerformanceImpact.MEDIUM);
+            addCycle(this.options.maxAnisotropyBit(), "anisotropic_value", PerformanceImpact.MEDIUM);
             addSlider(this.options.menuBackgroundBlurriness(), "menu_background_blurriness", 0, 10, PerformanceImpact.LOW);
         }
     }
@@ -657,11 +691,16 @@ public final class XenoVideoSettingsScreen extends Screen {
                     if (option == this.options.biomeBlendRadius()) {
                         nextVal = (intVal + 1) % 8;
                     } else if (option == this.options.maxAnisotropyBit()) {
-                        nextVal = 1 + (intVal % 3);
+                        if (option.values() instanceof OptionInstance.IntRangeBase range) {
+                            nextVal = intVal >= range.maxInclusive() ? range.minInclusive() : intVal + 1;
+                        } else {
+                            nextVal = (intVal + 1) % 4;
+                        }
                     } else if (option == this.options.mipmapLevels()) {
                         nextVal = (intVal + 1) % 5;
                     } else if (option == this.options.guiScale()) {
-                        nextVal = intVal >= 4 ? 1 : intVal + 1;
+                        int maxScale = Math.max(1, this.minecraft.getWindow().calculateScale(0, this.minecraft.isEnforceUnicode()));
+                        nextVal = intVal >= maxScale ? 0 : intVal + 1;
                     } else {
                         nextVal = intVal + 1;
                     }
@@ -800,6 +839,21 @@ public final class XenoVideoSettingsScreen extends Screen {
             }
         }
 
+        boolean fullscreenChanged = this.pendingChanges.containsKey(this.options.fullscreen())
+                || this.pendingChanges.containsKey(this.options.exclusiveFullscreen());
+        boolean resolutionChanged = this.resolutionMonitor != null && this.pendingResolution != this.initialResolution;
+
+        boolean glNoErrorChanged = this.pendingGlNoError != XenoConfig.isGlNoErrorContext();
+        if (this.pendingAnimationCulling != XenoConfig.isAnimationCulling()) {
+            XenoConfig.setAnimationCulling(this.pendingAnimationCulling);
+        }
+        if (this.pendingNativeOcclusion != XenoConfig.isNativeOcclusionCulling()) {
+            XenoConfig.setNativeOcclusionCulling(this.pendingNativeOcclusion);
+        }
+        if (glNoErrorChanged) {
+            XenoConfig.setGlNoErrorContext(this.pendingGlNoError);
+        }
+
         for (Map.Entry<OptionInstance<?>, Object> entry : this.pendingChanges.entrySet()) {
             OptionInstance option = entry.getKey();
             Object value = entry.getValue();
@@ -809,27 +863,34 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.pendingChanges.clear();
         this.minecraft.options.save();
 
-        if (this.resolutionMonitor != null && this.pendingResolution != this.initialResolution) {
+        if (resolutionChanged) {
             Window window = this.minecraft.getWindow();
             window.setPreferredFullscreenVideoMode(
                     this.pendingResolution == -1
                             ? Optional.empty()
                             : Optional.of(this.resolutionMonitor.mode(this.pendingResolution))
             );
+            this.initialResolution = this.pendingResolution;
         }
-        this.minecraft.getWindow().changeFullscreenVideoMode();
+        this.resolutionEdited = false;
+        if (resolutionChanged || fullscreenChanged) {
+            this.minecraft.getWindow().changeFullscreenVideoMode();
+        }
 
         int currentMip = this.options.mipmapLevels().get();
         int currentAniso = this.options.maxAnisotropyBit().get();
         TextureFilteringMethod currentFilter = this.options.textureFiltering().get();
 
         if (currentMip != this.oldMipmaps || currentAniso != this.oldAnisotropyBit || currentFilter != this.oldTextureFiltering) {
+            this.oldMipmaps = currentMip;
+            this.oldAnisotropyBit = currentAniso;
+            this.oldTextureFiltering = currentFilter;
             this.minecraft.updateMaxMipLevel(currentMip);
             this.minecraft.delayTextureReload();
         }
 
         boolean restartWantedAfter = this.options.isRestartRequiredToApplyVideoSettings();
-        if (backendChanged || (!restartWantedBefore && restartWantedAfter)) {
+        if (backendChanged || glNoErrorChanged || (!restartWantedBefore && restartWantedAfter)) {
             this.warningBannerTime = System.currentTimeMillis() + 5000;
         }
     }
@@ -871,7 +932,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             OptionEntry entry = this.currentTabOptions.get(i);
             int yPos = 40 + i * ROW_HEIGHT - (int) this.scrollOffset;
 
-            if (yPos + ROW_HEIGHT > visibleMinY && yPos < visibleMaxY) {
+            if (yPos >= visibleMinY - 2 && yPos + ROW_HEIGHT <= visibleMaxY + 2) {
                 if (mouseX >= 130 && mouseX <= this.width - 30 && mouseY >= yPos && mouseY <= yPos + ROW_HEIGHT - 2) {
                     return entry;
                 }
@@ -988,7 +1049,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             OptionEntry entry = this.currentTabOptions.get(i);
             int yPos = 40 + i * ROW_HEIGHT - (int) this.scrollOffset;
 
-            if (yPos + ROW_HEIGHT > visibleMinY && yPos < visibleMaxY) {
+            if (yPos >= visibleMinY - 2 && yPos + ROW_HEIGHT <= visibleMaxY + 2) {
                 if ((i & 1) == 0) {
                     graphics.fill(128, yPos, this.width - 24, yPos + ROW_HEIGHT - 2, 0x06FFFFFF);
                 }
@@ -1055,8 +1116,14 @@ public final class XenoVideoSettingsScreen extends Screen {
         if (boxX + boxWidth > this.width) {
             boxX = mouseX - boxWidth - 4;
         }
-        if (boxY < 0) {
+        if (boxX < 4) {
+            boxX = 4;
+        }
+        if (boxY < 4) {
             boxY = mouseY + 12;
+        }
+        if (boxY + boxHeight > this.height - 4) {
+            boxY = Math.max(4, this.height - boxHeight - 4);
         }
 
         graphics.fill(boxX + 2, boxY + 2, boxX + boxWidth + 2, boxY + boxHeight + 2, withAlpha(0x000000, 0.32F * this.tooltipAlpha));

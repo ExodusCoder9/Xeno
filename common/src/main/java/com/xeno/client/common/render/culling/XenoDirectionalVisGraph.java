@@ -17,6 +17,7 @@
 
 package com.xeno.client.common.render.culling;
 
+import com.xeno.client.common.render.chunk.XenoNativeSorter;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
 import net.minecraft.core.Direction;
 
@@ -74,6 +75,16 @@ public final class XenoDirectionalVisGraph {
         }
         if (this.opaqueCount < MIN_OPAQUE_TO_OCCLUDE) {
             return SINGLE_FULL_MASK;
+        }
+        long nativeMask = XenoNativeSorter.resolveVisGraph(this.opaqueBits);
+        if (nativeMask >= 0L) {
+            if (nativeMask == FULL_VISIBILITY_MASK) {
+                return SINGLE_FULL_MASK;
+            }
+            if (nativeMask == 0L) {
+                return SINGLE_EMPTY_MASK;
+            }
+            return new long[]{nativeMask};
         }
         int openFaces = this.computeOpenFacesMask();
         if (openFaces == 0) {

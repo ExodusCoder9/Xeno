@@ -17,6 +17,7 @@
 
 package com.xeno.client.common.render.block;
 
+import com.xeno.client.common.render.chunk.XenoNativeSorter;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -72,6 +73,29 @@ public final class XenoSectionTintCache {
         int relZ = bz - this.minZ;
 
         if ((relX | relY | relZ) >= 0 && relX < SECTION_SIZE && relY < SECTION_SIZE && relZ < SECTION_SIZE) {
+            if (this.blendRadius >= 2 && XenoNativeSorter.isAvailable()) {
+                if (slot.sliceEpoch[relY] != slot.currentSectionEpoch) {
+                    int r = this.blendRadius;
+                    int rawDim = SECTION_SIZE + 2 * r;
+                    int baseX = this.minX - r;
+                    int baseZ = this.minZ - r;
+                    int[] rawSlice = slot.rawSliceScratch;
+                    for (int rz = 0; rz < rawDim; rz++) {
+                        int wz = baseZ + rz;
+                        int rowOff = rz * rawDim;
+                        for (int rx = 0; rx < rawDim; rx++) {
+                            rawSlice[rowOff + rx] = getRawColor(level, slot, baseX + rx, by, wz);
+                        }
+                    }
+                    if (XenoNativeSorter.blendTintSlice(rawSlice, slot.outSliceScratch, r)) {
+                        System.arraycopy(slot.outSliceScratch, 0, slot.sectionColors, relY << 8, 256);
+                        slot.sliceEpoch[relY] = slot.currentSectionEpoch;
+                        return slot.sectionColors[(relY << 8) | (relZ << 4) | relX];
+                    }
+                } else {
+                    return slot.sectionColors[(relY << 8) | (relZ << 4) | relX];
+                }
+            }
             int idx = (relY << 8) | (relZ << 4) | relX;
             if (slot.sectionEpoch[idx] == slot.currentSectionEpoch) {
                 return slot.sectionColors[idx];
@@ -150,6 +174,9 @@ public final class XenoSectionTintCache {
         final int[] sectionEpoch = new int[SECTION_VOLUME];
         final int[] rawColors = new int[RAW_CACHE_VOLUME];
         final int[] rawEpoch = new int[RAW_CACHE_VOLUME];
+        final int[] sliceEpoch = new int[SECTION_SIZE];
+        final int[] rawSliceScratch = new int[MAX_SLICE_AREA];
+        final int[] outSliceScratch = new int[SECTION_SIZE * SECTION_SIZE];
         int currentSectionEpoch = 1;
 
         ResolverSlot(ColorResolver resolver) {
@@ -161,6 +188,7 @@ public final class XenoSectionTintCache {
             if (this.currentSectionEpoch == 0) {
                 Arrays.fill(this.sectionEpoch, 0);
                 Arrays.fill(this.rawEpoch, 0);
+                Arrays.fill(this.sliceEpoch, 0);
                 this.currentSectionEpoch = 1;
             }
         }

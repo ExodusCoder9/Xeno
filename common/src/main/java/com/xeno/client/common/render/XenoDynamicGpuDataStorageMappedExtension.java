@@ -20,14 +20,14 @@ package com.xeno.client.common.render;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 
 public interface XenoDynamicGpuDataStorageMappedExtension {
-    GpuBufferSlice xeno$writeChunkSectionInfosRaw(int count, int[] xyz, float[] visibility);
+    GpuBufferSlice xeno$writeChunkSectionInfosRaw(int count, long xyzAddr, long visibilityAddr);
 
     void xeno$writeIndexedDrawsRaw(
         int totalDraws,
         int groupCount,
         int[] groupOffsets,
         int[] groupCounts,
-        int[] drawInts,
+        long drawsAddr,
         GpuBufferSlice[] outSlices
     );
 }

@@ -35,6 +35,7 @@ import com.xeno.client.common.render.culling.XenoDirectionalVisGraph;
 import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
 import com.xeno.client.mixin.RenderSectionRegionAccessor;
 import com.xeno.client.mixin.SectionCopyAccessor;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
 import net.minecraft.client.renderer.block.FluidStateModelSet;
@@ -44,14 +45,20 @@ import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.util.BitStorage;
+import net.minecraft.util.ZeroBitStorage;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.Palette;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.material.FluidState;
 import org.jspecify.annotations.NonNull;
+
+import java.util.Arrays;
 
 public final class XenoSectionCompiler extends SectionCompiler {
     private static final int SECTION_MAX = 15;
@@ -112,6 +119,12 @@ public final class XenoSectionCompiler extends SectionCompiler {
         }
         XenoLightDataCache.get().reset(sectionPos);
         Workspace workspace = this.workspaces.get();
+        BlockState[] unpackedStates = workspace.unpackedStates;
+        if (!unpackBlockSection(blockSection, workspace.unpackedIds, unpackedStates, workspace.paletteCache)) {
+            results.visibilitySet = FULL_VISIBILITY_SET;
+            return results;
+        }
+        XenoLightDataCache.get().seedSectionStates(unpackedStates);
         workspace.bind(builders);
         workspace.directionalVisGraph.reset();
         XenoTintRegion tintRegion = workspace.tintRegion;
@@ -123,12 +136,13 @@ public final class XenoSectionCompiler extends SectionCompiler {
 
         BlockPos.MutableBlockPos currentPos = workspace.currentPos;
         try {
+            int idx = 0;
             for (int relY = 0; relY <= SECTION_MAX; relY++) {
                 int y = minY + relY;
                 for (int relZ = 0; relZ <= SECTION_MAX; relZ++) {
                     int z = minZ + relZ;
                     for (int relX = 0; relX <= SECTION_MAX; relX++) {
-                        BlockState blockState = blockSection.get(relX, relY, relZ);
+                        BlockState blockState = unpackedStates[idx++];
                         if (!blockState.isAir()) {
                             int x = minX + relX;
                             currentPos.set(x, y, z);
@@ -184,11 +198,14 @@ public final class XenoSectionCompiler extends SectionCompiler {
         float maxSecY = Float.NEGATIVE_INFINITY;
         float maxSecZ = Float.NEGATIVE_INFINITY;
         boolean hasGeometry = false;
+        ReferenceOpenHashSet<TextureAtlasSprite> animatedSprites = workspace.animatedSprites;
+        animatedSprites.clear();
         XenoSectionResultsExtension resultsExt = (XenoSectionResultsExtension) (Object) results;
         for (XenoSectionLayerBuffer sink : sinks) {
             if (sink == null || sink.buffer() == null || sink.vertexCount() == 0) {
                 continue;
             }
+            sink.collectAnimatedSprites(animatedSprites);
             hasGeometry = true;
             if (sink.minX() < minSecX) minSecX = sink.minX();
             if (sink.minY() < minSecY) minSecY = sink.minY();
@@ -214,10 +231,60 @@ public final class XenoSectionCompiler extends SectionCompiler {
             resultsExt.xeno$setTightBounds(minSecX, minSecY, minSecZ, maxSecX, maxSecY, maxSecZ);
         }
 
+        if (!animatedSprites.isEmpty()) {
+            resultsExt.xeno$setAnimatedSprites(animatedSprites.toArray(new TextureAtlasSprite[0]));
+            animatedSprites.clear();
+        }
+
         long[] visMasks = workspace.directionalVisGraph.resolve();
         resultsExt.xeno$setDirectionalMasks(visMasks);
         results.visibilitySet = workspace.directionalVisGraph.toVisibilitySet(visMasks);
         return results;
+    }
+
+    private static boolean unpackBlockSection(
+            PalettedContainer<BlockState> container,
+            int[] ids,
+            BlockState[] outStates,
+            BlockState[] paletteCache
+    ) {
+        PalettedContainer.Data<BlockState> data = container.data;
+        BitStorage storage = data.storage();
+        Palette<BlockState> palette = data.palette();
+        if (storage instanceof ZeroBitStorage) {
+            BlockState single = palette.valueFor(0);
+            if (single.isAir()) {
+                return false;
+            }
+            Arrays.fill(outStates, single);
+            return true;
+        }
+        if (storage.getSize() == 4096) {
+            storage.unpack(ids);
+            int paletteSize = palette.getSize();
+            if (paletteSize <= paletteCache.length) {
+                for (int p = 0; p < paletteSize; p++) {
+                    paletteCache[p] = palette.valueFor(p);
+                }
+                for (int i = 0; i < 4096; i++) {
+                    outStates[i] = paletteCache[ids[i]];
+                }
+            } else {
+                for (int i = 0; i < 4096; i++) {
+                    outStates[i] = palette.valueFor(ids[i]);
+                }
+            }
+            return true;
+        }
+        int idx = 0;
+        for (int y = 0; y < 16; y++) {
+            for (int z = 0; z < 16; z++) {
+                for (int x = 0; x < 16; x++) {
+                    outStates[idx++] = container.get(x, y, z);
+                }
+            }
+        }
+        return true;
     }
 
     private static boolean isBlockLayout(VertexFormat format) {
@@ -249,6 +316,10 @@ public final class XenoSectionCompiler extends SectionCompiler {
         final BlockQuadOutput opaqueQuadOutput;
         final XenoFluidRenderer.Output fluidOutput;
         final java.util.function.Function<ChunkSectionLayer, XenoSectionLayerBuffer> sinkProvider = this::getSink;
+        final ReferenceOpenHashSet<TextureAtlasSprite> animatedSprites = new ReferenceOpenHashSet<>();
+        final int[] unpackedIds = new int[4096];
+        final BlockState[] unpackedStates = new BlockState[4096];
+        final BlockState[] paletteCache = new BlockState[256];
         final BlockPos.MutableBlockPos currentPos = new BlockPos.MutableBlockPos();
         final XenoTintRegion tintRegion = new XenoTintRegion();
         final XenoDirectionalVisGraph directionalVisGraph = new XenoDirectionalVisGraph();
@@ -263,10 +334,12 @@ public final class XenoSectionCompiler extends SectionCompiler {
             }
             this.quadOutput = (x, y, z, quad, instance) -> {
                 XenoSectionLayerBuffer sink = this.getSink(quad.materialInfo().layer());
+                sink.recordAnimatedSprite(quad.materialInfo().sprite());
                 sink.writeBlockQuad(x, y, z, quad, instance, this.blockRenderer.shouldFlipDiagonal());
             };
             this.opaqueQuadOutput = (x, y, z, quad, instance) -> {
                 XenoSectionLayerBuffer sink = this.getSink(ChunkSectionLayer.SOLID);
+                sink.recordAnimatedSprite(quad.materialInfo().sprite());
                 sink.writeBlockQuad(x, y, z, quad, instance, this.blockRenderer.shouldFlipDiagonal());
             };
             this.fluidOutput = this::getSink;

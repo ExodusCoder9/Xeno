@@ -17,6 +17,7 @@
 
 package com.xeno.client.common.render.block;
 
+import com.xeno.client.common.memory.MemoryAccess;
 import java.util.Arrays;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
@@ -42,7 +43,8 @@ public final class XenoLightDataCache {
 
     private final int blockLength;
     private final BlockState[] states;
-    private final int[] lightData;
+    private final long lightDataAddr;
+    private final long lightDataBytes;
     private int baseX;
     private int baseY;
     private int baseZ;
@@ -55,7 +57,9 @@ public final class XenoLightDataCache {
         this.blockLength = blockLength;
         int count = blockLength * blockLength * blockLength;
         this.states = new BlockState[count];
-        this.lightData = new int[count];
+        this.lightDataBytes = (long) count << 2;
+        this.lightDataAddr = MemoryAccess.allocateMemory(this.lightDataBytes);
+        MemoryAccess.setMemory(this.lightDataAddr, this.lightDataBytes, (byte) 0);
     }
 
     public static XenoLightDataCache forSingleBlock() {
@@ -71,7 +75,7 @@ public final class XenoLightDataCache {
         this.baseY = pos.getY();
         this.baseZ = pos.getZ();
         Arrays.fill(this.states, null);
-        Arrays.fill(this.lightData, 0);
+        MemoryAccess.setMemory(this.lightDataAddr, this.lightDataBytes, (byte) 0);
     }
 
     public void reset(SectionPos sectionPos) {
@@ -79,7 +83,23 @@ public final class XenoLightDataCache {
         this.baseY = sectionPos.minBlockY();
         this.baseZ = sectionPos.minBlockZ();
         Arrays.fill(this.states, null);
-        Arrays.fill(this.lightData, 0);
+        MemoryAccess.setMemory(this.lightDataAddr, this.lightDataBytes, (byte) 0);
+    }
+
+    public void seedSectionStates(BlockState[] unpackedStates) {
+        BlockState[] target = this.states;
+        int len = this.blockLength;
+        int len2 = len * len;
+        int idx = 0;
+        for (int relY = 0; relY < 16; relY++) {
+            int yOff = (relY + NEIGHBOR_BLOCK_RADIUS) * len;
+            for (int relZ = 0; relZ < 16; relZ++) {
+                int zOff = relZ + NEIGHBOR_BLOCK_RADIUS + yOff;
+                for (int relX = 0; relX < 16; relX++) {
+                    target[(relX + NEIGHBOR_BLOCK_RADIUS) * len2 + zOff] = unpackedStates[idx++];
+                }
+            }
+        }
     }
 
     public void bindSection(int sectionX, int sectionY, int sectionZ) {
@@ -93,7 +113,7 @@ public final class XenoLightDataCache {
         this.baseY = minY;
         this.baseZ = minZ;
         Arrays.fill(this.states, null);
-        Arrays.fill(this.lightData, 0);
+        MemoryAccess.setMemory(this.lightDataAddr, this.lightDataBytes, (byte) 0);
     }
 
     public BlockState getState(BlockAndTintGetter level, BlockPos pos) {
@@ -135,7 +155,7 @@ public final class XenoLightDataCache {
             return BrightnessGetter.DEFAULT.packedBrightness(level, pos);
         }
         int index = (relX * len + relY) * len + relZ;
-        int word = this.lightData[index];
+        int word = MemoryAccess.getInt(this.lightDataAddr + ((long) index << 2));
         if ((word & POPULATED_BIT) == 0) {
             word = populateLight(level, pos, index);
         }
@@ -153,7 +173,7 @@ public final class XenoLightDataCache {
             return level.getBlockState(pos).getShadeBrightness(level, pos);
         }
         int index = (relX * len + relY) * len + relZ;
-        int word = this.lightData[index];
+        int word = MemoryAccess.getInt(this.lightDataAddr + ((long) index << 2));
         if ((word & POPULATED_BIT) == 0) {
             word = populateLight(level, pos, index);
         }
@@ -171,7 +191,7 @@ public final class XenoLightDataCache {
         int sky = LightCoordsUtil.sky(packed) & SKY_LIGHT_MASK;
         int shade = Math.round(Mth.clamp(state.getShadeBrightness(level, pos), 0.0F, 1.0F) * 255.0F) & SHADE_MASK;
         int word = POPULATED_BIT | (shade << SHADE_SHIFT) | (sky << SKY_LIGHT_SHIFT) | block;
-        this.lightData[index] = word;
+        MemoryAccess.putInt(this.lightDataAddr + ((long) index << 2), word);
         return word;
     }
 

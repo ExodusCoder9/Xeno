@@ -33,6 +33,13 @@ public record XenoDistanceSorting(float camX, float camY, float camZ) implements
             return result;
         }
 
+        if (count > 32) {
+            int[] nativeSorted = XenoNativeSorter.sortDistanceIndices(points, count, this.camX, this.camY, this.camZ);
+            if (nativeSorted != null) {
+                return nativeSorted;
+            }
+        }
+
         final int[] indices = new int[count];
         final float[] distances = new float[count];
         for (int i = 0; i < count; i++) {

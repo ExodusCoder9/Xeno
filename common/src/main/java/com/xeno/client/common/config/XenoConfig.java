@@ -17,6 +17,7 @@
 
 package com.xeno.client.common.config;
 
+import com.xeno.client.common.render.texture.XenoSpriteTracker;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -28,6 +29,8 @@ public final class XenoConfig {
     private static final Path CONFIG_PATH = Path.of("config", "xeno.properties");
 
     private static volatile boolean glNoErrorContext = true;
+    private static volatile boolean animationCulling = true;
+    private static volatile boolean nativeOcclusionCulling = true;
 
     static {
         load();
@@ -45,6 +48,25 @@ public final class XenoConfig {
         save();
     }
 
+    public static boolean isAnimationCulling() {
+        return animationCulling;
+    }
+
+    public static void setAnimationCulling(boolean enabled) {
+        animationCulling = enabled;
+        XenoSpriteTracker.setAnimationCullingEnabled(enabled);
+        save();
+    }
+
+    public static boolean isNativeOcclusionCulling() {
+        return nativeOcclusionCulling;
+    }
+
+    public static void setNativeOcclusionCulling(boolean enabled) {
+        nativeOcclusionCulling = enabled;
+        save();
+    }
+
     public static void load() {
         if (!Files.exists(CONFIG_PATH)) {
             return;
@@ -53,6 +75,9 @@ public final class XenoConfig {
         try (InputStream in = Files.newInputStream(CONFIG_PATH)) {
             props.load(in);
             glNoErrorContext = Boolean.parseBoolean(props.getProperty("glNoErrorContext", "true"));
+            animationCulling = Boolean.parseBoolean(props.getProperty("animationCulling", "true"));
+            nativeOcclusionCulling = Boolean.parseBoolean(props.getProperty("nativeOcclusionCulling", "true"));
+            XenoSpriteTracker.setAnimationCullingEnabled(animationCulling);
         } catch (IOException ignored) {
         }
     }
@@ -60,6 +85,8 @@ public final class XenoConfig {
     public static void save() {
         Properties props = new Properties();
         props.setProperty("glNoErrorContext", Boolean.toString(glNoErrorContext));
+        props.setProperty("animationCulling", Boolean.toString(animationCulling));
+        props.setProperty("nativeOcclusionCulling", Boolean.toString(nativeOcclusionCulling));
         try {
             Path parent = CONFIG_PATH.getParent();
             if (parent != null) {

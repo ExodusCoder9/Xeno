@@ -25,7 +25,10 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.xeno.client.common.memory.MemoryAccess;
+import com.xeno.client.common.render.texture.XenoSpriteTracker;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.Direction;
 import net.minecraft.util.ARGB;
@@ -35,6 +38,7 @@ import org.jspecify.annotations.NonNull;
 import org.lwjgl.system.MemoryUtil;
 
 import java.util.Arrays;
+import java.util.Set;
 
 public final class XenoSectionLayerBuffer implements VertexConsumer {
     public static final int FACING_COUNT = 7;
@@ -64,6 +68,7 @@ public final class XenoSectionLayerBuffer implements VertexConsumer {
     private final int[] bucketVertices = new int[FACING_COUNT];
     private final int[] facingRanges = new int[FACING_COUNT * 2];
     private int vertexCount;
+    private final Set<TextureAtlasSprite> animatedSprites = new ReferenceOpenHashSet<>();
     private float minX = Float.POSITIVE_INFINITY;
     private float minY = Float.POSITIVE_INFINITY;
     private float minZ = Float.POSITIVE_INFINITY;
@@ -85,6 +90,7 @@ public final class XenoSectionLayerBuffer implements VertexConsumer {
     public void reset(ByteBufferBuilder buffer) {
         this.buffer = buffer;
         this.vertexCount = 0;
+        this.animatedSprites.clear();
         if (this.bucketed) {
             Arrays.fill(this.bucketVertices, 0);
         }
@@ -94,6 +100,18 @@ public final class XenoSectionLayerBuffer implements VertexConsumer {
         this.maxX = Float.NEGATIVE_INFINITY;
         this.maxY = Float.NEGATIVE_INFINITY;
         this.maxZ = Float.NEGATIVE_INFINITY;
+    }
+
+    public void recordAnimatedSprite(TextureAtlasSprite sprite) {
+        if (XenoSpriteTracker.hasAnimation(sprite)) {
+            this.animatedSprites.add(sprite);
+        }
+    }
+
+    public void collectAnimatedSprites(Set<TextureAtlasSprite> out) {
+        if (!this.animatedSprites.isEmpty()) {
+            out.addAll(this.animatedSprites);
+        }
     }
 
     public int[] copyFacingRanges() {

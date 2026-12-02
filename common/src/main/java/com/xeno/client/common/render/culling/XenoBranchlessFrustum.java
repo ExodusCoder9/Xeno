@@ -17,6 +17,7 @@
 
 package com.xeno.client.common.render.culling;
 
+import com.xeno.client.common.memory.MemoryAccess;
 import net.minecraft.world.phys.AABB;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4fc;
@@ -375,5 +376,32 @@ public final class XenoBranchlessFrustum {
     }
     public double getCamZ() {
         return this.camZ;
+    }
+
+    public void writeChunkPlanes(long addr) {
+        MemoryAccess.putFloat(addr, this.p0_nx);
+        MemoryAccess.putFloat(addr + 4L, this.p0_ny);
+        MemoryAccess.putFloat(addr + 8L, this.p0_nz);
+        MemoryAccess.putFloat(addr + 12L, this.p0_chunkD);
+        MemoryAccess.putFloat(addr + 16L, this.p1_nx);
+        MemoryAccess.putFloat(addr + 20L, this.p1_ny);
+        MemoryAccess.putFloat(addr + 24L, this.p1_nz);
+        MemoryAccess.putFloat(addr + 28L, this.p1_chunkD);
+        MemoryAccess.putFloat(addr + 32L, this.p2_nx);
+        MemoryAccess.putFloat(addr + 36L, this.p2_ny);
+        MemoryAccess.putFloat(addr + 40L, this.p2_nz);
+        MemoryAccess.putFloat(addr + 44L, this.p2_chunkD);
+        MemoryAccess.putFloat(addr + 48L, this.p3_nx);
+        MemoryAccess.putFloat(addr + 52L, this.p3_ny);
+        MemoryAccess.putFloat(addr + 56L, this.p3_nz);
+        MemoryAccess.putFloat(addr + 60L, this.p3_chunkD);
+        MemoryAccess.putFloat(addr + 64L, this.p4_nx);
+        MemoryAccess.putFloat(addr + 68L, this.p4_ny);
+        MemoryAccess.putFloat(addr + 72L, this.p4_nz);
+        MemoryAccess.putFloat(addr + 76L, this.p4_chunkD);
+        MemoryAccess.putFloat(addr + 80L, this.p5_nx);
+        MemoryAccess.putFloat(addr + 84L, this.p5_ny);
+        MemoryAccess.putFloat(addr + 88L, this.p5_nz);
+        MemoryAccess.putFloat(addr + 92L, this.p5_chunkD);
     }
 }

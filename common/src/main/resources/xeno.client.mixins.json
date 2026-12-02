@@ -9,6 +9,7 @@
     "OptionsScreenMixin",
     "RenderSectionRegionAccessor",
     "SectionCopyAccessor",
+    "XenoAnimationStateMixin",
     "XenoBakedGlyphMixin",
     "XenoBufferBuilderMixin",
     "XenoCameraMixin",
@@ -33,12 +34,16 @@
     "XenoOctreeLeafMixin",
     "XenoRenderSectionSortMixin",
     "XenoResortTransparencyTaskMixin",
+    "XenoScreenEffectRendererMixin",
+    "XenoSectionOcclusionGraphMixin",
     "XenoSectionRenderDispatcherMixin",
     "XenoSectionResultsMixin",
     "XenoShaderManagerMixin",
     "XenoSortStateMixin",
+    "XenoSpriteContentsMixin",
     "XenoTextureAtlasMixin",
-    "XenoVertexSortingMixin"
+    "XenoVertexSortingMixin",
+    "XenoViewAreaMixin"
   ],
   "injectors": {
     "defaultRequire": 1

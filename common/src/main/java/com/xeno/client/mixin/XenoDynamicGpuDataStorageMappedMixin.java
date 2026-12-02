@@ -19,6 +19,7 @@ package com.xeno.client.mixin;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.xeno.client.common.memory.MemoryAccess;
 import com.xeno.client.common.render.XenoDynamicGpuDataStorageMappedExtension;
 import net.minecraft.client.renderer.DynamicGpuDataStorage;
 import net.minecraft.client.renderer.DynamicGpuDataStorageMapped;
@@ -63,7 +64,7 @@ public abstract class XenoDynamicGpuDataStorageMappedMixin implements XenoDynami
     }
 
     @Override
-    public GpuBufferSlice xeno$writeChunkSectionInfosRaw(int count, int[] xyz, float[] visibility) {
+    public GpuBufferSlice xeno$writeChunkSectionInfosRaw(int count, long xyzAddr, long visibilityAddr) {
         if (count == 0) {
             return new GpuBufferSlice(null, 0L, 0L);
         }
@@ -73,13 +74,26 @@ public abstract class XenoDynamicGpuDataStorageMappedMixin implements XenoDynami
         GpuBufferSlice slice = buffer.slice((long) startBlock * stride, (long) count * stride);
         try (GpuBufferSlice.MappedView view = slice.map(false, true)) {
             ByteBuffer data = view.data();
-            for (int i = 0; i < count; i++) {
-                int base = i * stride;
-                int i3 = i * 3;
-                data.putInt(base, xyz[i3]);
-                data.putInt(base + 4, xyz[i3 + 1]);
-                data.putInt(base + 8, xyz[i3 + 2]);
-                data.putFloat(base + 12, visibility[i]);
+            long dstBase = data.isDirect() ? MemoryAccess.getAddress(data) : 0L;
+            if (dstBase != 0L) {
+                long dst = dstBase + data.position();
+                for (int i = 0; i < count; i++) {
+                    long i12 = (long) i * 12L;
+                    MemoryAccess.putInt(dst, MemoryAccess.getInt(xyzAddr + i12));
+                    MemoryAccess.putInt(dst + 4L, MemoryAccess.getInt(xyzAddr + i12 + 4L));
+                    MemoryAccess.putInt(dst + 8L, MemoryAccess.getInt(xyzAddr + i12 + 8L));
+                    MemoryAccess.putFloat(dst + 12L, MemoryAccess.getFloat(visibilityAddr + (long) i * 4L));
+                    dst += stride;
+                }
+            } else {
+                for (int i = 0; i < count; i++) {
+                    int base = i * stride;
+                    long i12 = (long) i * 12L;
+                    data.putInt(base, MemoryAccess.getInt(xyzAddr + i12));
+                    data.putInt(base + 4, MemoryAccess.getInt(xyzAddr + i12 + 4L));
+                    data.putInt(base + 8, MemoryAccess.getInt(xyzAddr + i12 + 8L));
+                    data.putFloat(base + 12, MemoryAccess.getFloat(visibilityAddr + (long) i * 4L));
+                }
             }
         }
         this.nextBlock = startBlock + count;
@@ -93,7 +107,7 @@ public abstract class XenoDynamicGpuDataStorageMappedMixin implements XenoDynami
         int groupCount,
         int[] groupOffsets,
         int[] groupCounts,
-        int[] drawInts,
+        long drawsAddr,
         GpuBufferSlice[] outSlices
     ) {
         if (totalDraws == 0) {
@@ -105,14 +119,32 @@ public abstract class XenoDynamicGpuDataStorageMappedMixin implements XenoDynami
         GpuBufferSlice fullSlice = buffer.slice((long) startBlock * stride, (long) totalDraws * stride);
         try (GpuBufferSlice.MappedView view = fullSlice.map(false, true)) {
             ByteBuffer data = view.data();
-            for (int i = 0; i < totalDraws; i++) {
-                int base = i * stride;
-                int d5 = i * 5;
-                data.putInt(base, drawInts[d5]);
-                data.putInt(base + 4, drawInts[d5 + 1]);
-                data.putInt(base + 8, drawInts[d5 + 2]);
-                data.putInt(base + 12, drawInts[d5 + 3]);
-                data.putInt(base + 16, drawInts[d5 + 4]);
+            long dstBase = data.isDirect() ? MemoryAccess.getAddress(data) : 0L;
+            if (dstBase != 0L) {
+                long dst = dstBase + data.position();
+                if (stride == 20) {
+                    MemoryAccess.copyMemory(drawsAddr, dst, (long) totalDraws * 20L);
+                } else {
+                    for (int i = 0; i < totalDraws; i++) {
+                        long d20 = drawsAddr + (long) i * 20L;
+                        MemoryAccess.putInt(dst, MemoryAccess.getInt(d20));
+                        MemoryAccess.putInt(dst + 4L, MemoryAccess.getInt(d20 + 4L));
+                        MemoryAccess.putInt(dst + 8L, MemoryAccess.getInt(d20 + 8L));
+                        MemoryAccess.putInt(dst + 12L, MemoryAccess.getInt(d20 + 12L));
+                        MemoryAccess.putInt(dst + 16L, MemoryAccess.getInt(d20 + 16L));
+                        dst += stride;
+                    }
+                }
+            } else {
+                for (int i = 0; i < totalDraws; i++) {
+                    int base = i * stride;
+                    long d20 = (long) i * 20L;
+                    data.putInt(base, MemoryAccess.getInt(drawsAddr + d20));
+                    data.putInt(base + 4, MemoryAccess.getInt(drawsAddr + d20 + 4L));
+                    data.putInt(base + 8, MemoryAccess.getInt(drawsAddr + d20 + 8L));
+                    data.putInt(base + 12, MemoryAccess.getInt(drawsAddr + d20 + 12L));
+                    data.putInt(base + 16, MemoryAccess.getInt(drawsAddr + d20 + 16L));
+                }
             }
         }
         this.nextBlock = startBlock + totalDraws;

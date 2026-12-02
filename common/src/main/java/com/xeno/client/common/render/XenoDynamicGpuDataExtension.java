@@ -22,14 +22,14 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 public interface XenoDynamicGpuDataExtension {
     boolean xeno$supportsZeroAllocIndirect();
 
-    GpuBufferSlice xeno$writeChunkSectionsRaw(int count, int[] xyz, float[] visibility);
+    GpuBufferSlice xeno$writeChunkSectionsRaw(int count, long xyzAddr, long visibilityAddr);
 
     void xeno$writeIndexedDrawsRaw(
         int totalDraws,
         int groupCount,
         int[] groupOffsets,
         int[] groupCounts,
-        int[] drawInts,
+        long drawsAddr,
         GpuBufferSlice[] outSlices
     );
 }
