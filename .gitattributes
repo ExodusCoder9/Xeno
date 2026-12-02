@@ -7,3 +7,6 @@
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf
 
+# Ensure C native sources are included in GitHub language detection
+*.c             linguist-detectable=true
+
