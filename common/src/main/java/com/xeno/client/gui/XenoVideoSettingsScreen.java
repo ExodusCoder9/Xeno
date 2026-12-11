@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,10 +12,15 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.gui;
 
+import com.mojang.blaze3d.platform.MacosUtil;
 import com.mojang.blaze3d.platform.Monitor;
 import com.mojang.blaze3d.platform.VideoMode;
 import com.mojang.blaze3d.platform.Window;
@@ -36,17 +40,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.PreferredGraphicsApi;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.AttackIndicatorStatus;
-import net.minecraft.client.CloudStatus;
 import net.minecraft.client.GraphicsPreset;
 import net.minecraft.client.InactivityFpsLimit;
 import net.minecraft.client.PrioritizeChunkUpdates;
-import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Util;
 import org.jspecify.annotations.NonNull;
 
 public final class XenoVideoSettingsScreen extends Screen {
@@ -96,8 +99,9 @@ public final class XenoVideoSettingsScreen extends Screen {
     private final Map<OptionInstance<?>, Object> pendingChanges = new HashMap<>();
 
     private boolean pendingAnimationCulling;
-    private boolean pendingNativeOcclusion;
     private boolean pendingGlNoError;
+    private boolean pendingParticleCulling;
+    private boolean pendingParticleBatching;
 
     private Monitor resolutionMonitor;
     private int pendingResolution = -1;
@@ -124,8 +128,9 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.oldAnisotropyBit = options.maxAnisotropyBit().get();
         this.oldTextureFiltering = options.textureFiltering().get();
         this.pendingAnimationCulling = XenoConfig.isAnimationCulling();
-        this.pendingNativeOcclusion = XenoConfig.isNativeOcclusionCulling();
         this.pendingGlNoError = XenoConfig.isGlNoErrorContext();
+        this.pendingParticleCulling = XenoConfig.isParticleCulling();
+        this.pendingParticleBatching = XenoConfig.isParticleBatching();
     }
 
     @Override
@@ -166,12 +171,12 @@ public final class XenoVideoSettingsScreen extends Screen {
                 }
             }) {
                 @Override
-                protected void extractContents(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+                protected void extractContents(@NonNull GuiGraphicsExtractor graphics) {
                     int x = this.getX();
                     int y = this.getY();
                     int w = this.getWidth();
                     int h = this.getHeight();
-                    boolean hovered = this.isHoveredOrFocused();
+                    boolean hovered = (this.isHovered() || this.isFocused());
 
                     int textColor;
 
@@ -210,12 +215,12 @@ public final class XenoVideoSettingsScreen extends Screen {
         int applyX = this.width - 30 - 120;
         this.addRenderableWidget(new XenoButton(applyX, this.height - 30, 120, 20, Component.translatable("xeno.options.apply"), _ -> this.applyOptions()) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 int x = this.getX();
                 int y = this.getY();
                 int w = this.getWidth();
                 int h = this.getHeight();
-                boolean hovered = this.isHoveredOrFocused();
+                boolean hovered = (this.isHovered() || this.isFocused());
 
                 int topColor = hovered ? 0x558B5CF6 : 0x368B5CF6;
                 int botColor = hovered ? 0x407C3AED : 0x246D28D9;
@@ -265,21 +270,7 @@ public final class XenoVideoSettingsScreen extends Screen {
     }
 
     private boolean isPresetControlledOption(OptionInstance<?> option) {
-        return option == this.options.biomeBlendRadius()
-                || option == this.options.renderDistance()
-                || option == this.options.simulationDistance()
-                || option == this.options.ambientOcclusion()
-                || option == this.options.cloudStatus()
-                || option == this.options.particles()
-                || option == this.options.mipmapLevels()
-                || option == this.options.entityShadows()
-                || option == this.options.entityDistanceScaling()
-                || option == this.options.cloudRange()
-                || option == this.options.cutoutLeaves()
-                || option == this.options.improvedTransparency()
-                || option == this.options.weatherRadius()
-                || option == this.options.maxAnisotropyBit()
-                || option == this.options.textureFiltering();
+        return com.xeno.client.gui.settings.XenoVideoPresetHelper.isPresetControlledOption(this.options, option);
     }
 
     private void setGraphicsPresetToCustom() {
@@ -288,59 +279,7 @@ public final class XenoVideoSettingsScreen extends Screen {
 
     private void applyPresetToPending(GraphicsPreset preset) {
         if (preset == GraphicsPreset.CUSTOM) return;
-
-        this.pendingChanges.put(this.options.graphicsPreset(), preset);
-
-        if (preset == GraphicsPreset.FAST) {
-            this.pendingChanges.put(this.options.biomeBlendRadius(), 1);
-            this.pendingChanges.put(this.options.renderDistance(), 8);
-            this.pendingChanges.put(this.options.simulationDistance(), 6);
-            this.pendingChanges.put(this.options.ambientOcclusion(), false);
-            this.pendingChanges.put(this.options.cloudStatus(), CloudStatus.FAST);
-            this.pendingChanges.put(this.options.particles(), ParticleStatus.DECREASED);
-            this.pendingChanges.put(this.options.mipmapLevels(), 2);
-            this.pendingChanges.put(this.options.entityShadows(), false);
-            this.pendingChanges.put(this.options.entityDistanceScaling(), 0.75);
-            this.pendingChanges.put(this.options.cloudRange(), 32);
-            this.pendingChanges.put(this.options.cutoutLeaves(), false);
-            this.pendingChanges.put(this.options.improvedTransparency(), false);
-            this.pendingChanges.put(this.options.weatherRadius(), 5);
-            this.pendingChanges.put(this.options.maxAnisotropyBit(), 1);
-            this.pendingChanges.put(this.options.textureFiltering(), TextureFilteringMethod.NONE);
-        } else if (preset == GraphicsPreset.FANCY) {
-            this.pendingChanges.put(this.options.biomeBlendRadius(), 2);
-            this.pendingChanges.put(this.options.renderDistance(), 16);
-            this.pendingChanges.put(this.options.simulationDistance(), 12);
-            this.pendingChanges.put(this.options.ambientOcclusion(), true);
-            this.pendingChanges.put(this.options.cloudStatus(), CloudStatus.FANCY);
-            this.pendingChanges.put(this.options.particles(), ParticleStatus.ALL);
-            this.pendingChanges.put(this.options.mipmapLevels(), 4);
-            this.pendingChanges.put(this.options.entityShadows(), true);
-            this.pendingChanges.put(this.options.entityDistanceScaling(), 1.0);
-            this.pendingChanges.put(this.options.cloudRange(), 64);
-            this.pendingChanges.put(this.options.cutoutLeaves(), true);
-            this.pendingChanges.put(this.options.improvedTransparency(), false);
-            this.pendingChanges.put(this.options.weatherRadius(), 10);
-            this.pendingChanges.put(this.options.maxAnisotropyBit(), 1);
-            this.pendingChanges.put(this.options.textureFiltering(), TextureFilteringMethod.RGSS);
-        } else if (preset == GraphicsPreset.FABULOUS) {
-            this.pendingChanges.put(this.options.biomeBlendRadius(), 2);
-            this.pendingChanges.put(this.options.renderDistance(), 32);
-            this.pendingChanges.put(this.options.simulationDistance(), 12);
-            this.pendingChanges.put(this.options.ambientOcclusion(), true);
-            this.pendingChanges.put(this.options.cloudStatus(), CloudStatus.FANCY);
-            this.pendingChanges.put(this.options.particles(), ParticleStatus.ALL);
-            this.pendingChanges.put(this.options.mipmapLevels(), 4);
-            this.pendingChanges.put(this.options.entityShadows(), true);
-            this.pendingChanges.put(this.options.entityDistanceScaling(), 1.25);
-            this.pendingChanges.put(this.options.cloudRange(), 128);
-            this.pendingChanges.put(this.options.cutoutLeaves(), true);
-            this.pendingChanges.put(this.options.improvedTransparency(), true);
-            this.pendingChanges.put(this.options.weatherRadius(), 10);
-            this.pendingChanges.put(this.options.maxAnisotropyBit(), 2);
-            this.pendingChanges.put(this.options.textureFiltering(), TextureFilteringMethod.ANISOTROPIC);
-        }
-
+        com.xeno.client.gui.settings.XenoVideoPresetHelper.applyPresetToPending(this.options, this.pendingChanges, preset);
         this.rebuildWidgets();
     }
 
@@ -356,6 +295,12 @@ public final class XenoVideoSettingsScreen extends Screen {
             addToggle(this.options.exclusiveFullscreen(), "exclusive_fullscreen", PerformanceImpact.LOW);
             addToggle(this.options.enableVsync(), "vsync", PerformanceImpact.LOW);
             addSlider(this.options.framerateLimit(), "fps_limit", 10, 260, PerformanceImpact.LOW);
+            if (Util.getPlatform() == Util.OS.WINDOWS) {
+                addToggle(this.options.preferDXGIPresent(), "prefer_dxgi_present", PerformanceImpact.LOW);
+            }
+            if (MacosUtil.IS_MACOS) {
+                addToggle(this.options.macFullscreenMenuVisibility(), "mac_fullscreen_menu", PerformanceImpact.LOW);
+            }
 
         } else if (tabIndex == 1) {
             addCycle(this.options.graphicsPreset(), "graphics", PerformanceImpact.HIGH);
@@ -366,6 +311,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             addCycle(this.options.particles(), "particles", PerformanceImpact.MEDIUM);
             addCycle(this.options.mipmapLevels(), "mipmap", PerformanceImpact.LOW);
             addToggle(this.options.cutoutLeaves(), "cutout_leaves", PerformanceImpact.MEDIUM);
+            addToggle(this.options.improvedFog(), "improved_fog", PerformanceImpact.MEDIUM);
             addToggle(this.options.improvedTransparency(), "improved_transparency", PerformanceImpact.HIGH);
             addToggle(this.options.vignette(), "vignette", PerformanceImpact.LOW);
             addToggle(this.options.entityShadows(), "entity_shadows", PerformanceImpact.LOW);
@@ -374,7 +320,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         } else if (tabIndex == 2) {
             addSlider(this.options.renderDistance(), "render_distance", 2, 32, PerformanceImpact.HIGH);
             addSlider(this.options.simulationDistance(), "simulation_distance", 5, 32, PerformanceImpact.HIGH);
-            addDoubleToggle(this.options.chunkSectionFadeInTime(), "chunk_fade_time", PerformanceImpact.LOW);
+            addDoubleSlider(this.options.chunkSectionFadeInTime(), "chunk_fade_time", 0.0, 2.0, PerformanceImpact.LOW);
             addDoubleSlider(this.options.entityDistanceScaling(), "entity_distance", 0.5, 5.0, PerformanceImpact.HIGH);
             addCycle(this.options.prioritizeChunkUpdates(), "priority_chunk_updates", PerformanceImpact.MEDIUM);
             addCycle(this.options.inactivityFpsLimit(), "inactivity_fps_limit", PerformanceImpact.LOW);
@@ -385,17 +331,23 @@ public final class XenoVideoSettingsScreen extends Screen {
                     val -> this.pendingAnimationCulling = val
             );
             addDirectToggle(
-                    "native_occlusion_culling",
-                    PerformanceImpact.HIGH,
-                    () -> this.pendingNativeOcclusion,
-                    val -> this.pendingNativeOcclusion = val
-            );
-            addDirectToggle(
                     "gl_no_error",
                     PerformanceImpact.LOW,
                     () -> this.pendingGlNoError,
                     val -> this.pendingGlNoError = val,
-                    () -> getOptionValue(this.options.preferredGraphicsBackend()) != PreferredGraphicsApi.VULKAN
+                    () -> getOptionValue(this.options.preferredGraphicsBackend()) == PreferredGraphicsApi.OPENGL
+            );
+            addDirectToggle(
+                    "particle_culling",
+                    PerformanceImpact.MEDIUM,
+                    () -> this.pendingParticleCulling,
+                    val -> this.pendingParticleCulling = val
+            );
+            addDirectToggle(
+                    "particle_batching",
+                    PerformanceImpact.LOW,
+                    () -> this.pendingParticleBatching,
+                    val -> this.pendingParticleBatching = val
             );
 
         } else if (tabIndex == 3) {
@@ -404,7 +356,12 @@ public final class XenoVideoSettingsScreen extends Screen {
 
         } else if (tabIndex == 4) {
             addCycle(this.options.textureFiltering(), "texture_filtering", PerformanceImpact.MEDIUM);
-            addCycle(this.options.maxAnisotropyBit(), "anisotropic_value", PerformanceImpact.MEDIUM);
+            addCycle(
+                    this.options.maxAnisotropyBit(),
+                    "anisotropic_value",
+                    PerformanceImpact.MEDIUM,
+                    () -> getOptionValue(this.options.textureFiltering()) == TextureFilteringMethod.ANISOTROPIC
+            );
             addSlider(this.options.menuBackgroundBlurriness(), "menu_background_blurriness", 0, 10, PerformanceImpact.LOW);
         }
     }
@@ -446,7 +403,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             }
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 drawOptionSlider(graphics, this);
             }
         };
@@ -513,7 +470,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             s.setMessage(getSliderValueText(option, value));
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 drawOptionSlider(graphics, this);
             }
         };
@@ -526,61 +483,27 @@ public final class XenoVideoSettingsScreen extends Screen {
         int index = this.currentTabOptions.size();
         int y = 40 + index * ROW_HEIGHT;
         boolean isGamma = option == this.options.gamma();
+        boolean isFadeTime = option == this.options.chunkSectionFadeInTime();
         double current = getOptionValue(option);
 
         double sliderValue = (current - min) / (max - min);
-        Component msg = isGamma ? getOptionValueText(option, current) : Component.literal(Math.round(current * 100) + "%");
+        Component msg = (isGamma || isFadeTime) ? getOptionValueText(option, current) : Component.literal(Math.round(current * 100) + "%");
 
         XenoSlider slider = new XenoSlider(0, y, 80, 20, msg, sliderValue, s -> {
             double rawVal = min + s.getDoubleValue() * (max - min);
             double value = isGamma ? Math.round(rawVal * 100.0) / 100.0 : Math.round(rawVal * 4.0) / 4.0;
             value = Math.clamp(value, min, max);
             markOptionChanged(option, value);
-            s.setMessage(isGamma ? getOptionValueText(option, value) : Component.literal(Math.round(value * 100) + "%"));
+            s.setMessage((isGamma || isFadeTime) ? getOptionValueText(option, value) : Component.literal(Math.round(value * 100) + "%"));
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 drawOptionSlider(graphics, this);
             }
         };
 
         this.addRenderableWidget(slider);
         this.currentTabOptions.add(new OptionEntry(slider, Component.translatable("xeno.options." + key + ".desc"), impact, Component.translatable("xeno.options." + key)));
-    }
-
-    private void addDoubleToggle(OptionInstance<Double> option, String key, PerformanceImpact impact) {
-        int index = this.currentTabOptions.size();
-        int y = 40 + index * ROW_HEIGHT;
-        double current = getOptionValue(option);
-        Component msg = getOptionValueText(option, current);
-
-        XenoButton button = new XenoButton(0, y, 120, 20, msg, btn -> {
-            double val = getOptionValue(option);
-            double nextVal = val > 0.0 ? 0.0 : 0.75;
-            markOptionChanged(option, nextVal);
-            btn.setMessage(getOptionValueText(option, nextVal));
-        }) {
-            @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-                int x = this.getX();
-                int y = this.getY();
-                int w = this.getWidth();
-                int h = this.getHeight();
-                boolean hovered = this.isHoveredOrFocused();
-
-                int textColor = hovered ? 0xFFFFFFFF : 0xFF8B5CF6;
-                graphics.text(
-                        Minecraft.getInstance().font,
-                        this.getMessage(),
-                        x + w - Minecraft.getInstance().font.width(this.getMessage()) - 6,
-                        y + (h - 8) / 2,
-                        textColor
-                );
-            }
-        };
-
-        this.addRenderableWidget(button);
-        this.currentTabOptions.add(new OptionEntry(button, Component.translatable("xeno.options." + key + ".desc"), impact, Component.translatable("xeno.options." + key)));
     }
 
     private void addDirectToggle(
@@ -610,12 +533,12 @@ public final class XenoVideoSettingsScreen extends Screen {
             btn.setMessage(Component.translatable(next ? "xeno.options.value.on" : "xeno.options.value.off"));
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 int x = this.getX();
                 int y = this.getY();
                 int w = this.getWidth();
                 int h = this.getHeight();
-                boolean hovered = this.isHoveredOrFocused();
+                boolean hovered = (this.isHovered() || this.isFocused());
 
                 int textColor = !this.active ? 0xFF6B7280 : (hovered ? 0xFFFFFFFF : 0xFF8B5CF6);
                 graphics.text(
@@ -644,12 +567,12 @@ public final class XenoVideoSettingsScreen extends Screen {
             btn.setMessage(getOptionValueText(option, !val));
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 int x = this.getX();
                 int y = this.getY();
                 int w = this.getWidth();
                 int h = this.getHeight();
-                boolean hovered = this.isHoveredOrFocused();
+                boolean hovered = (this.isHovered() || this.isFocused());
 
                 int textColor = hovered ? 0xFFFFFFFF : 0xFF8B5CF6;
                 graphics.text(
@@ -666,8 +589,12 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.currentTabOptions.add(new OptionEntry(button, Component.translatable("xeno.options." + key + ".desc"), impact, Component.translatable("xeno.options." + key)));
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private void addCycle(OptionInstance option, String key, PerformanceImpact impact) {
+        addCycle(option, key, impact, null);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private void addCycle(OptionInstance option, String key, PerformanceImpact impact, java.util.function.BooleanSupplier activeCondition) {
         int index = this.currentTabOptions.size();
         int y = 40 + index * ROW_HEIGHT;
         Object current = getOptionValue(option);
@@ -708,22 +635,22 @@ public final class XenoVideoSettingsScreen extends Screen {
                 case null, default -> nextVal = val;
             }
 
-            if (option == this.options.graphicsPreset()) {
-                applyPresetToPending((GraphicsPreset) nextVal);
+            if (option == this.options.graphicsPreset() && nextVal instanceof GraphicsPreset preset) {
+                applyPresetToPending(preset);
             } else {
                 markOptionChanged(option, nextVal);
                 btn.setMessage(getOptionValueText(option, nextVal));
             }
         }) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+            protected void extractContents(GuiGraphicsExtractor graphics) {
                 int x = this.getX();
                 int y = this.getY();
                 int w = this.getWidth();
                 int h = this.getHeight();
-                boolean hovered = this.isHoveredOrFocused();
+                boolean hovered = (this.isHovered() || this.isFocused());
 
-                int textColor = hovered ? 0xFFFFFFFF : 0xFFD8B4FE;
+                int textColor = !this.active ? 0xFF6B7280 : (hovered ? 0xFFFFFFFF : 0xFFD8B4FE);
                 graphics.text(
                         Minecraft.getInstance().font,
                         this.getMessage(),
@@ -735,12 +662,15 @@ public final class XenoVideoSettingsScreen extends Screen {
         };
 
         this.addRenderableWidget(button);
-        this.currentTabOptions.add(new OptionEntry(button, Component.translatable("xeno.options." + key + ".desc"), impact, Component.translatable("xeno.options." + key)));
+        this.currentTabOptions.add(new OptionEntry(button, Component.translatable("xeno.options." + key + ".desc"), impact, Component.translatable("xeno.options." + key), activeCondition));
     }
 
     private Component getOptionValueText(OptionInstance<?> option, Object value) {
         if (option == this.options.chunkSectionFadeInTime()) {
-            return Component.translatable((Double) value > 0.0 ? "xeno.options.value.on" : "xeno.options.value.off");
+            double sec = (Double) value;
+            return sec <= 0.0
+                    ? Component.translatable("xeno.options.value.off")
+                    : Component.translatable("xeno.options.value.seconds", String.format(java.util.Locale.ROOT, "%.2f", sec));
         }
         if (value instanceof Boolean) {
             return Component.translatable((Boolean) value ? "xeno.options.value.on" : "xeno.options.value.off");
@@ -847,11 +777,14 @@ public final class XenoVideoSettingsScreen extends Screen {
         if (this.pendingAnimationCulling != XenoConfig.isAnimationCulling()) {
             XenoConfig.setAnimationCulling(this.pendingAnimationCulling);
         }
-        if (this.pendingNativeOcclusion != XenoConfig.isNativeOcclusionCulling()) {
-            XenoConfig.setNativeOcclusionCulling(this.pendingNativeOcclusion);
-        }
         if (glNoErrorChanged) {
             XenoConfig.setGlNoErrorContext(this.pendingGlNoError);
+        }
+        if (this.pendingParticleCulling != XenoConfig.isParticleCulling()) {
+            XenoConfig.setParticleCulling(this.pendingParticleCulling);
+        }
+        if (this.pendingParticleBatching != XenoConfig.isParticleBatching()) {
+            XenoConfig.setParticleBatching(this.pendingParticleBatching);
         }
 
         for (Map.Entry<OptionInstance<?>, Object> entry : this.pendingChanges.entrySet()) {
@@ -916,7 +849,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             int widgetY = yPos + (ROW_HEIGHT - controlHeight) / 2;
 
             boolean inBounds = (yPos >= visibleMinY - 2 && yPos + ROW_HEIGHT <= visibleMaxY + 2);
-            widget.visible = inBounds;
+            widget.setVisible(inBounds);
             widget.active = inBounds && (entry.activeCondition() == null || entry.activeCondition().getAsBoolean());
             if (inBounds) {
                 widget.setPosition(widgetX, widgetY);
@@ -942,9 +875,9 @@ public final class XenoVideoSettingsScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(@NonNull GuiGraphicsExtractor graphics) {
         if (this.minecraft.level == null) {
-            this.extractPanorama(graphics, partialTick);
+            this.extractPanorama(graphics);
         }
         graphics.blurBeforeThisStratum();
         graphics.fillGradient(0, 0, this.width, this.height, 0x8A08080D, 0xAE0D0C14);
@@ -952,7 +885,7 @@ public final class XenoVideoSettingsScreen extends Screen {
     }
 
     private static int withAlpha(int rgb, float alpha) {
-        int a = Math.max(0, Math.min(255, Math.round(alpha * 255.0F)));
+        int a = Math.clamp(Math.round(alpha * 255.0F), 0, 255);
         return (a << 24) | (rgb & 0x00FFFFFF);
     }
 
@@ -961,7 +894,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         int y = slider.getY();
         int w = slider.getWidth();
         int h = slider.getHeight();
-        boolean hovered = slider.isHoveredOrFocused();
+        boolean hovered = slider.isHovered() || slider.isFocused();
         int trackY = y + h / 2 - 2;
 
         graphics.fill(x, trackY, x + w, trackY + 4, 0x5512121A);
@@ -981,7 +914,9 @@ public final class XenoVideoSettingsScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(@NonNull GuiGraphicsExtractor graphics) {
+        double mouseX = this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow());
+        double mouseY = this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow());
         long nowNanos = System.nanoTime();
         float dt = this.lastFrameNanos == 0L ? 0.016F : Math.min(0.05F, (nowNanos - this.lastFrameNanos) * 1.0E-9F);
         this.lastFrameNanos = nowNanos;
@@ -1066,7 +1001,7 @@ public final class XenoVideoSettingsScreen extends Screen {
             }
         }
 
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
 
         if (hovered != this.lastHoveredOption) {
             this.lastHoveredOption = hovered;
@@ -1080,7 +1015,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         boolean showTooltip = hovered != null && this.hoverStartTime > 0 && System.currentTimeMillis() - this.hoverStartTime >= 420;
         this.tooltipAlpha += ((showTooltip ? 1.0F : 0.0F) - this.tooltipAlpha) * smooth;
         if (hovered != null && this.tooltipAlpha > 0.02F) {
-            renderTooltip(graphics, mouseX, mouseY, hovered);
+            renderTooltip(graphics, (int) mouseX, (int) mouseY, hovered);
         }
 
         if (System.currentTimeMillis() < this.warningBannerTime) {

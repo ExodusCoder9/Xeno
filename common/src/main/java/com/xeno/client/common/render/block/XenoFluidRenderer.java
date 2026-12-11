@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.block;
@@ -27,8 +30,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Direction.Axis;
-import net.minecraft.tags.FluidTags;
-import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.CardinalLighting;
@@ -66,9 +67,6 @@ public final class XenoFluidRenderer {
     }
 
     private boolean isFaceVisibleByState(Direction direction, float height, BlockState state) {
-        if (!state.canOcclude()) {
-            return true;
-        }
         VoxelShape occluder = state.getFaceOcclusionShape(direction.getOpposite());
         if (XenoOcclusionCache.isEmpty(occluder)) {
             return true;
@@ -122,17 +120,17 @@ public final class XenoFluidRenderer {
         Fluid type = fluidState.getType();
         boolean selfCanOcclude = blockState.canOcclude();
 
-        boolean renderUp = !fluidStateUp.getType().isSame(type);
-        boolean renderDown = !fluidStateDown.getType().isSame(type)
+        boolean renderUp = !fluidStateUp.is(type);
+        boolean renderDown = !fluidStateDown.is(type)
                 && (!selfCanOcclude || this.isFaceVisibleBySelf(blockState, Direction.DOWN))
                 && this.isFaceVisibleByState(Direction.DOWN, MAX_FLUID_HEIGHT, blockStateDown);
-        boolean renderNorth = !fluidStateNorth.getType().isSame(type)
+        boolean renderNorth = !fluidStateNorth.is(type)
                 && (!selfCanOcclude || this.isFaceVisibleBySelf(blockState, Direction.NORTH));
-        boolean renderSouth = !fluidStateSouth.getType().isSame(type)
+        boolean renderSouth = !fluidStateSouth.is(type)
                 && (!selfCanOcclude || this.isFaceVisibleBySelf(blockState, Direction.SOUTH));
-        boolean renderWest = !fluidStateWest.getType().isSame(type)
+        boolean renderWest = !fluidStateWest.is(type)
                 && (!selfCanOcclude || this.isFaceVisibleBySelf(blockState, Direction.WEST));
-        boolean renderEast = !fluidStateEast.getType().isSame(type)
+        boolean renderEast = !fluidStateEast.is(type)
                 && (!selfCanOcclude || this.isFaceVisibleBySelf(blockState, Direction.EAST));
 
         if (!renderUp && !renderDown && !renderEast && !renderWest && !renderNorth && !renderSouth) {
@@ -177,9 +175,6 @@ public final class XenoFluidRenderer {
         int lightSelf = this.getLightCoords(level, blockState, pos);
         int lightAbove = this.getLightCoords(level, blockStateUp, this.scratchUp);
         int topLight = LightCoordsUtil.max(lightSelf, lightAbove);
-        if (fluidState.is(FluidTags.LAVA)) {
-            topLight = LightCoordsUtil.withBlock(topLight, 15);
-        }
 
         if (renderUp && this.isFaceVisibleByState(
                 Direction.UP, Math.min(Math.min(heightNorthWest, heightSouthWest), Math.min(heightSouthEast, heightNorthEast)), blockStateUp
@@ -217,7 +212,7 @@ public final class XenoFluidRenderer {
                 v11 = flowingSprite.getV(0.5F + (-c - s));
             }
 
-            int topColor = ARGB.scaleRGB(tintColor, cardinalLighting.up());
+            int topBrightness = Math.round(cardinalLighting.up() * 255.0F) & 0xFF;
             boolean backwardFace = fluidState.shouldRenderBackwardUpFace(level, this.scratchUp);
 
             builder.writeQuad(
@@ -225,7 +220,7 @@ public final class XenoFluidRenderer {
                     localX + 0.0F, localY + heightSouthWest, localZ + 1.0F, u01, v01,
                     localX + 1.0F, localY + heightSouthEast, localZ + 1.0F, u10, v10,
                     localX + 1.0F, localY + heightNorthEast, localZ + 0.0F, u11, v11,
-                    topColor, topLight, backwardFace
+                    tintColor, topBrightness, topLight, backwardFace
             );
         }
 
@@ -238,17 +233,14 @@ public final class XenoFluidRenderer {
 
             int lightBelow = this.getLightCoords(level, blockStateDown, this.scratchDown);
             int belowLight = LightCoordsUtil.max(lightBelow, lightSelf);
-            if (fluidState.is(FluidTags.LAVA)) {
-                belowLight = LightCoordsUtil.withBlock(belowLight, 15);
-            }
-            int belowColor = ARGB.scaleRGB(tintColor, cardinalLighting.down());
+            int belowBrightness = Math.round(cardinalLighting.down() * 255.0F) & 0xFF;
 
             builder.writeQuad(
                     localX, localY + bottomOffs, localZ, u0, v0,
                     localX + 1.0F, localY + bottomOffs, localZ, u1, v0,
                     localX + 1.0F, localY + bottomOffs, localZ + 1.0F, u1, v1,
                     localX, localY + bottomOffs, localZ + 1.0F, u0, v1,
-                    belowColor, belowLight, false
+                    tintColor, belowBrightness, belowLight, false
             );
         }
 
@@ -322,14 +314,14 @@ public final class XenoFluidRenderer {
                 float v1 = sprite.getV(0.5F);
 
                 float shadeSide = faceDir.getAxis() == Axis.Z ? cardinalLighting.north() : cardinalLighting.west();
-                int faceColor = ARGB.scaleRGB(tintColor, cardinalLighting.up() * shadeSide);
+                int faceBrightness = Math.round(cardinalLighting.up() * shadeSide * 255.0F) & 0xFF;
 
                 builder.writeQuad(
                         x0, localY + hh0, z0, u0, v01,
                         x1, localY + hh1, z1, u1, v02,
                         x1, localY + bottomOffs, z1, u1, v1,
                         x0, localY + bottomOffs, z0, u0, v1,
-                        faceColor, sideLight, !isOverlay
+                        tintColor, faceBrightness, sideLight, !isOverlay
                 );
             }
         }
@@ -394,10 +386,10 @@ public final class XenoFluidRenderer {
     }
 
     private float getHeight(BlockAndTintGetter level, Fluid fluidType, BlockPos pos, BlockState state, FluidState fluidState) {
-        if (fluidType.isSame(fluidState.getType())) {
+        if (fluidState.is(fluidType)) {
             this.scratchUp.setWithOffset(pos, Direction.UP);
             BlockState aboveState = this.getState(level, this.scratchUp);
-            return fluidType.isSame(aboveState.getFluidState().getType()) ? 1.0F : fluidState.getOwnHeight();
+            return aboveState.getFluidState().is(fluidType) ? 1.0F : fluidState.getOwnHeight();
         }
         return !state.isSolid() ? 0.0F : -1.0F;
     }

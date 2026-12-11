@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.block;
@@ -267,9 +270,9 @@ public final class XenoQuadLighter {
             }
 
             if (weightSum > 0.0F) {
-                out.shades[i] = Mth.clamp(shadeSum / weightSum, 0.0F, 1.0F);
-                int block = Mth.clamp(Math.round(blockSum / weightSum), 0, 15);
-                int sky = Mth.clamp(Math.round(skySum / weightSum), 0, 15);
+                out.shades[i] = Math.clamp(shadeSum / weightSum, 0.0F, 1.0F);
+                int block = Math.clamp(Math.round(blockSum / weightSum), 0, 15);
+                int sky = Math.clamp(Math.round(skySum / weightSum), 0, 15);
                 out.lightCoords[i] = LightCoordsUtil.pack(block, sky);
             }
         }
@@ -418,8 +421,8 @@ public final class XenoQuadLighter {
     private static void applyBarycentric(
         float rawU, float rawV, float[] shades, int[] lightCoords, XenoQuadLightResult out, int vertex
     ) {
-        float u = Mth.clamp(rawU, 0.0F, 1.0F);
-        float v = Mth.clamp(rawV, 0.0F, 1.0F);
+        float u = Math.clamp(rawU, 0.0F, 1.0F);
+        float v = Math.clamp(rawV, 0.0F, 1.0F);
 
         float w00 = (1.0F - u) * (1.0F - v);
         float w01 = (1.0F - u) * v;
@@ -427,7 +430,7 @@ public final class XenoQuadLighter {
         float w10 = u * (1.0F - v);
 
         float shade = w00 * shades[0] + w01 * shades[1] + w11 * shades[3] + w10 * shades[2];
-        out.shades[vertex] = Mth.clamp(shade, 0.0F, 1.0F);
+        out.shades[vertex] = Math.clamp(shade, 0.0F, 1.0F);
         out.lightCoords[vertex] = LightCoordsUtil.smoothWeightedBlend(
             lightCoords[0], lightCoords[1], lightCoords[3], lightCoords[2],
             w00, w01, w11, w10
@@ -441,12 +444,13 @@ public final class XenoQuadLighter {
             level, state, centerPosition, this.bakedGeometry.bind(quad), true
         );
 
+        outputInstance.setColor(-1);
         for (int i = 0; i < 4; i++) {
-            outputInstance.setColor(i, ARGB.gray(result.shades[i]));
+            outputInstance.setBrightness(i, (short) Math.clamp(Math.round(result.shades[i] * 255.0F), 0, 255));
             outputInstance.setLightCoords(i, result.lightCoords[i]);
         }
 
-        outputInstance.scaleColor(result.directionalBrightness);
+        outputInstance.scaleBrightness(result.directionalBrightness);
         return result.flipDiagonal;
     }
 
@@ -474,7 +478,8 @@ public final class XenoQuadLighter {
         }
 
         CardinalLighting cardinalLighting = level.cardinalLighting();
-        outputInstance.setColor(ARGB.gray(getDirectionalBrightness(cardinalLighting, quad, quad.direction())));
+        outputInstance.setColor(-1);
+        outputInstance.setBrightness((short) ARGB.as8BitChannel(getDirectionalBrightness(cardinalLighting, quad, quad.direction())));
     }
 
     private FaceData faceData(
@@ -507,7 +512,7 @@ public final class XenoQuadLighter {
             case WEST -> geometry.x(vertexIndex);
             case EAST -> 1.0F - geometry.x(vertexIndex);
         };
-        return Mth.clamp(value, 0.0F, 1.0F);
+        return Math.clamp(value, 0.0F, 1.0F);
     }
 
     private static int lerpLight(int a, int b, float t) {

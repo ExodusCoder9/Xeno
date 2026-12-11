@@ -1,3 +1,23 @@
+/*
+ * Copyright (C) 2026 ExodusCoder9
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
+ */
+
 plugins {
 	id 'java'
 	id 'maven-publish'
@@ -39,9 +59,9 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
-	implementation "net.fabricmc.fabric-api:fabric-renderer-api-v1:17.0.19+79385d0b5d"
-	implementation "net.fabricmc.fabric-api:fabric-rendering-v1:27.3.1+28694c565d"
-	implementation "net.fabricmc.fabric-api:fabric-api-base:1.1.1+79385d0b5d"
+	implementation "net.fabricmc.fabric-api:fabric-renderer-api-v1:18.0.1+8eb81800a2"
+	implementation "net.fabricmc.fabric-api:fabric-rendering-v1:30.0.3+766e951ba2"
+	implementation "net.fabricmc.fabric-api:fabric-api-base:2.1.2+59cb0b3ba2"
 	compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 

@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.block;
@@ -114,11 +117,17 @@ public final class XenoModelRenderer {
         }
 
         try {
-            Vec3 offset = blockState.getOffset(pos);
-            boolean zeroOffset = offset == Vec3.ZERO || (offset.x == 0.0 && offset.y == 0.0 && offset.z == 0.0);
-            float renderX = zeroOffset ? x : x + (float) offset.x;
-            float renderY = zeroOffset ? y : y + (float) offset.y;
-            float renderZ = zeroOffset ? z : z + (float) offset.z;
+            float renderX = x;
+            float renderY = y;
+            float renderZ = z;
+            if (blockState.hasOffsetFunction()) {
+                Vec3 offset = blockState.getOffset(pos);
+                if (offset != Vec3.ZERO) {
+                    renderX += (float) offset.x;
+                    renderY += (float) offset.y;
+                    renderZ += (float) offset.z;
+                }
+            }
             this.lighter.resetForBlock(pos);
             if (this.ambientOcclusion && blockState.getLightEmission() == 0 && parts.getFirst().useAmbientOcclusion()) {
                 this.emitAmbientOcclusion(output, renderX, renderY, renderZ, level, blockState, pos, parts);
@@ -266,6 +275,7 @@ public final class XenoModelRenderer {
         BlockPos pos,
         BakedQuad quad
     ) {
+        this.quadInstance.setColor(-1);
         int tintIndex = quad.materialInfo().tintIndex();
         if (tintIndex != -1) {
             ColorResolver resolver = XenoColorRegistry.getResolver(state);
@@ -274,16 +284,13 @@ public final class XenoModelRenderer {
                 var p1 = quad.position1();
                 var p2 = quad.position2();
                 var p3 = quad.position3();
-                this.quadInstance.setColor(0, ARGB.multiply(this.quadInstance.getColor(0),
-                    XenoColorRegistry.sampleVertexColor(level, pos, this.tintScratchPos, resolver, p0.x(), p0.z())));
-                this.quadInstance.setColor(1, ARGB.multiply(this.quadInstance.getColor(1),
-                    XenoColorRegistry.sampleVertexColor(level, pos, this.tintScratchPos, resolver, p1.x(), p1.z())));
-                this.quadInstance.setColor(2, ARGB.multiply(this.quadInstance.getColor(2),
-                    XenoColorRegistry.sampleVertexColor(level, pos, this.tintScratchPos, resolver, p2.x(), p2.z())));
-                this.quadInstance.setColor(3, ARGB.multiply(this.quadInstance.getColor(3),
-                    XenoColorRegistry.sampleVertexColor(level, pos, this.tintScratchPos, resolver, p3.x(), p3.z())));
+                float cx = (p0.x() + p1.x() + p2.x() + p3.x()) * 0.25F;
+                float cz = (p0.z() + p1.z() + p2.z() + p3.z()) * 0.25F;
+                this.quadInstance.setColor(ARGB.multiply(this.quadInstance.getColor(),
+                    XenoColorRegistry.sampleVertexColor(level, pos, this.tintScratchPos, resolver, cx, cz)));
             } else {
-                this.quadInstance.multiplyColor(this.getTintColor(level, state, pos, tintIndex));
+                this.quadInstance.setColor(ARGB.multiply(this.quadInstance.getColor(),
+                    this.getTintColor(level, state, pos, tintIndex)));
             }
         }
         output.put(x, y, z, quad, this.quadInstance);

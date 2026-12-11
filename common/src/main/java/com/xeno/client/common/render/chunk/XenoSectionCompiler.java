@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,16 +12,19 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.chunk;
 
 import com.mojang.blaze3d.vertex.MeshData;
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.api.vertex.VertexFormatElement;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.CrashReport;
 import net.minecraft.CrashReportCategory;
+import net.minecraft.CrashReportUtil;
 import net.minecraft.ReportedException;
 import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
@@ -33,8 +35,8 @@ import com.xeno.client.common.render.block.XenoFluidRenderer;
 import com.xeno.client.common.render.block.XenoTintRegion;
 import com.xeno.client.common.render.culling.XenoDirectionalVisGraph;
 import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
-import com.xeno.client.mixin.RenderSectionRegionAccessor;
-import com.xeno.client.mixin.SectionCopyAccessor;
+import com.xeno.client.mixin.chunk.RenderSectionRegionAccessor;
+import com.xeno.client.mixin.chunk.SectionCopyAccessor;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.client.renderer.block.BlockQuadOutput;
 import net.minecraft.client.renderer.block.BlockStateModelSet;
@@ -91,7 +93,8 @@ public final class XenoSectionCompiler extends SectionCompiler {
         this.blockColors = blockColors;
         boolean compatible = true;
         for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
-            if (!isBlockLayout(layer.vertexFormat())) {
+            if (layer.vertexBufferFaceSize() != XenoSectionLayerBuffer.FACE_SIZE
+                    || layer.vertexBufferBakedFaceSize() != XenoSectionLayerBuffer.BAKED_FACE_SIZE) {
                 compatible = false;
                 break;
             }
@@ -117,24 +120,29 @@ public final class XenoSectionCompiler extends SectionCompiler {
             results.visibilitySet = FULL_VISIBILITY_SET;
             return results;
         }
-        XenoLightDataCache.get().reset(sectionPos);
         Workspace workspace = this.workspaces.get();
         BlockState[] unpackedStates = workspace.unpackedStates;
         if (!unpackBlockSection(blockSection, workspace.unpackedIds, unpackedStates, workspace.paletteCache)) {
             results.visibilitySet = FULL_VISIBILITY_SET;
             return results;
         }
-        XenoLightDataCache.get().seedSectionStates(unpackedStates);
+        XenoLightDataCache lightCache = XenoLightDataCache.get();
+        lightCache.reset(sectionPos);
+        lightCache.seedSectionStates(unpackedStates);
+        seedNeighbors(region, sectionPos, lightCache, workspace.paletteCache);
         workspace.bind(builders);
         workspace.directionalVisGraph.reset();
         XenoTintRegion tintRegion = workspace.tintRegion;
-        int biomeBlendRadius = net.minecraft.client.Minecraft.getInstance().options.biomeBlendRadius().get();
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        int biomeBlendRadius = mc.options.biomeBlendRadius().get();
+        boolean improvedTransparency = mc.gameRenderer.useImprovedTransparency();
         tintRegion.bind(region, sectionPos, biomeBlendRadius);
         XenoModelRenderer blockRenderer = workspace.blockRenderer;
         XenoFluidRenderer fluidRenderer = workspace.fluidRenderer;
         XenoSectionLayerBuffer[] sinks = workspace.sinks;
 
         BlockPos.MutableBlockPos currentPos = workspace.currentPos;
+        BlockState currentBlockState = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
         try {
             int idx = 0;
             for (int relY = 0; relY <= SECTION_MAX; relY++) {
@@ -144,49 +152,48 @@ public final class XenoSectionCompiler extends SectionCompiler {
                     for (int relX = 0; relX <= SECTION_MAX; relX++) {
                         BlockState blockState = unpackedStates[idx++];
                         if (!blockState.isAir()) {
+                            currentBlockState = blockState;
                             int x = minX + relX;
                             currentPos.set(x, y, z);
-                            try {
-                                if (blockState.isSolidRender()) {
-                                    workspace.directionalVisGraph.setOpaque(relX, relY, relZ);
+                            if (blockState.isSolidRender()) {
+                                workspace.directionalVisGraph.setOpaque(relX, relY, relZ);
+                            }
+                            if (blockState.hasBlockEntity()) {
+                                BlockEntity blockEntity = region.getBlockEntity(currentPos);
+                                if (blockEntity != null) {
+                                    results.blockEntities.add(blockEntity);
                                 }
-                                if (blockState.hasBlockEntity()) {
-                                    BlockEntity blockEntity = region.getBlockEntity(currentPos);
-                                    if (blockEntity != null) {
-                                        results.blockEntities.add(blockEntity);
-                                    }
-                                }
-                                FluidState fluidState = blockState.getFluidState();
-                                if (!fluidState.isEmpty()) {
-                                    fluidRenderer.tesselate(tintRegion, currentPos, workspace.fluidOutput, blockState, fluidState);
-                                }
-                                if (blockState.getRenderShape() == RenderShape.MODEL) {
-                                    boolean forceOpaque = ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState);
-                                    MODEL_DISPATCHER.tesselate(
-                                            forceOpaque ? workspace.opaqueQuadOutput : workspace.quadOutput,
-                                            forceOpaque,
-                                            relX,
-                                            relY,
-                                            relZ,
-                                            tintRegion,
-                                            currentPos,
-                                            blockState,
-                                            this.blockModelSet.get(blockState),
-                                            blockState.getSeed(currentPos),
-                                            blockRenderer,
-                                            workspace.sinkProvider
-                                    );
-                                }
-                            } catch (Throwable t) {
-                                CrashReport report = CrashReport.forThrowable(t, "Tesselating block in world");
-                                CrashReportCategory category = report.addCategory("Block being tesselated");
-                                CrashReportCategory.populateBlockDetails(category, region, currentPos, blockState);
-                                throw new ReportedException(report);
+                            }
+                            FluidState fluidState = blockState.getFluidState();
+                            if (!fluidState.isEmpty()) {
+                                fluidRenderer.tesselate(tintRegion, currentPos, workspace.fluidOutput, blockState, fluidState);
+                            }
+                            if (blockState.getRenderShape() == RenderShape.MODEL) {
+                                boolean forceOpaque = ModelBlockRenderer.forceOpaque(this.cutoutLeaves, blockState);
+                                MODEL_DISPATCHER.tesselate(
+                                        forceOpaque ? workspace.opaqueQuadOutput : workspace.quadOutput,
+                                        forceOpaque,
+                                        relX,
+                                        relY,
+                                        relZ,
+                                        tintRegion,
+                                        currentPos,
+                                        blockState,
+                                        this.blockModelSet.get(blockState),
+                                        blockState.getSeed(currentPos),
+                                        blockRenderer,
+                                        workspace.sinkProvider
+                                );
                             }
                         }
                     }
                 }
             }
+        } catch (Throwable t) {
+            CrashReport report = CrashReport.forThrowable(t, "Tesselating block in world");
+            CrashReportCategory category = report.addCategory("Block being tesselated");
+            CrashReportUtil.populateBlockDetails(category, region, currentPos, currentBlockState);
+            throw new ReportedException(report);
         } finally {
             tintRegion.release();
         }
@@ -198,6 +205,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
         float maxSecY = Float.NEGATIVE_INFINITY;
         float maxSecZ = Float.NEGATIVE_INFINITY;
         boolean hasGeometry = false;
+        int extendedColorsMask = 0;
         ReferenceOpenHashSet<TextureAtlasSprite> animatedSprites = workspace.animatedSprites;
         animatedSprites.clear();
         XenoSectionResultsExtension resultsExt = (XenoSectionResultsExtension) (Object) results;
@@ -213,11 +221,25 @@ public final class XenoSectionCompiler extends SectionCompiler {
             if (sink.maxX() > maxSecX) maxSecX = sink.maxX();
             if (sink.maxY() > maxSecY) maxSecY = sink.maxY();
             if (sink.maxZ() > maxSecZ) maxSecZ = sink.maxZ();
+            boolean extColors = sink.hasExtendedVertexColors();
+            if (extColors) {
+                extendedColorsMask |= 1 << sink.layer().ordinal();
+            }
             MeshData mesh = sink.build();
             if (mesh != null) {
                 if (sink.layer() == ChunkSectionLayer.TRANSLUCENT) {
-                    if (!net.minecraft.client.Minecraft.getInstance().gameRenderer.useImprovedTransparency()) {
-                        results.transparencyState = mesh.sortQuads(builders.buffer(sink.layer()), vertexSorting);
+                    resultsExt.xeno$setNeedsTranslucentResort(sink.requiresTranslucentResort());
+                    if (!improvedTransparency) {
+                        if (extColors) {
+                            XenoSectionLayerBuffer.XENO_EXTENDED_BAKED_STRIDE.set(Boolean.TRUE);
+                        }
+                        try {
+                            results.transparencyState = mesh.sortQuads(builders.buffer(sink.layer()), vertexSorting, sink.layer());
+                        } finally {
+                            if (extColors) {
+                                XenoSectionLayerBuffer.XENO_EXTENDED_BAKED_STRIDE.set(Boolean.FALSE);
+                            }
+                        }
                     }
                 } else {
                     resultsExt.xeno$setFacingRanges(sink.layer(), sink.copyFacingRanges());
@@ -226,6 +248,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
                 results.renderedLayers.put(sink.layer(), mesh);
             }
         }
+        resultsExt.xeno$setExtendedColorsMask(extendedColorsMask);
 
         if (hasGeometry && results.blockEntities.isEmpty()) {
             resultsExt.xeno$setTightBounds(minSecX, minSecY, minSecZ, maxSecX, maxSecY, maxSecZ);
@@ -263,8 +286,16 @@ public final class XenoSectionCompiler extends SectionCompiler {
             storage.unpack(ids);
             int paletteSize = palette.getSize();
             if (paletteSize <= paletteCache.length) {
+                boolean hasNonAir = false;
                 for (int p = 0; p < paletteSize; p++) {
-                    paletteCache[p] = palette.valueFor(p);
+                    BlockState state = palette.valueFor(p);
+                    paletteCache[p] = state;
+                    if (!state.isAir()) {
+                        hasNonAir = true;
+                    }
+                }
+                if (!hasNonAir) {
+                    return false;
                 }
                 for (int i = 0; i < 4096; i++) {
                     outStates[i] = paletteCache[ids[i]];
@@ -287,25 +318,34 @@ public final class XenoSectionCompiler extends SectionCompiler {
         return true;
     }
 
-    private static boolean isBlockLayout(VertexFormat format) {
-        if (format.equals(XenoVertexFormats.TERRAIN)) {
-            return true;
+    private static void seedNeighbors(RenderSectionRegion region, SectionPos sectionPos, XenoLightDataCache lightCache, BlockState[] paletteCache) {
+        RenderSectionRegionAccessor accessor = (RenderSectionRegionAccessor) region;
+        int sx = sectionPos.x();
+        int sy = sectionPos.y();
+        int sz = sectionPos.z();
+        seedNeighborSection(accessor.xeno$getSection(sx, sy - 1, sz), 0, lightCache, paletteCache);
+        seedNeighborSection(accessor.xeno$getSection(sx, sy + 1, sz), 1, lightCache, paletteCache);
+        seedNeighborSection(accessor.xeno$getSection(sx, sy, sz - 1), 2, lightCache, paletteCache);
+        seedNeighborSection(accessor.xeno$getSection(sx, sy, sz + 1), 3, lightCache, paletteCache);
+        seedNeighborSection(accessor.xeno$getSection(sx - 1, sy, sz), 4, lightCache, paletteCache);
+        seedNeighborSection(accessor.xeno$getSection(sx + 1, sy, sz), 5, lightCache, paletteCache);
+    }
+
+    private static void seedNeighborSection(SectionCopy copy, int faceOrdinal, XenoLightDataCache lightCache, BlockState[] paletteCache) {
+        if (copy == null) {
+            return;
         }
-        if (format.getVertexSize() != 28) {
-            return false;
+        PalettedContainer<BlockState> container = ((SectionCopyAccessor) copy).xeno$getSection();
+        if (container == null) {
+            lightCache.seedZeroBitFace(faceOrdinal, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            return;
         }
-        VertexFormatElement position = format.getElement("Position");
-        VertexFormatElement color = format.getElement("Color");
-        VertexFormatElement uv0 = format.getElement("UV0");
-        VertexFormatElement uv2 = format.getElement("UV2");
-        return position != null
-                && position.offset() == 0
-                && color != null
-                && color.offset() == 12
-                && uv0 != null
-                && uv0.offset() == 16
-                && uv2 != null
-                && uv2.offset() == 24;
+        PalettedContainer.Data<BlockState> data = container.data;
+        if (data.storage() instanceof ZeroBitStorage) {
+            lightCache.seedZeroBitFace(faceOrdinal, data.palette().valueFor(0));
+        } else if (data.storage().getSize() == 4096) {
+            lightCache.seedPalettedFace(faceOrdinal, data.storage(), data.palette(), paletteCache);
+        }
     }
 
     private final class Workspace {
@@ -330,7 +370,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
             this.blockRenderer = new XenoModelRenderer(XenoSectionCompiler.this.ambientOcclusion, true, XenoSectionCompiler.this.blockColors, cache);
             this.fluidRenderer = new XenoFluidRenderer(XenoSectionCompiler.this.fluidModelSet, cache);
             for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
-                this.sinks[layer.ordinal()] = new XenoSectionLayerBuffer(layer, XenoVertexFormats.TERRAIN);
+                this.sinks[layer.ordinal()] = new XenoSectionLayerBuffer(layer);
             }
             this.quadOutput = (x, y, z, quad, instance) -> {
                 XenoSectionLayerBuffer sink = this.getSink(quad.materialInfo().layer());

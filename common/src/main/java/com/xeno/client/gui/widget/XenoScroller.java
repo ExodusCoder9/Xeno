@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.gui.widget;
@@ -28,7 +31,6 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import org.jspecify.annotations.NonNull;
 
 public final class XenoScroller extends AbstractContainerEventHandler implements Renderable, NarratableEntry {
@@ -85,7 +87,7 @@ public final class XenoScroller extends AbstractContainerEventHandler implements
     }
 
     public void applyScrollDelta(double scrollDelta) {
-        this.scrollAmount = Mth.clamp(
+        this.scrollAmount = Math.clamp(
                 this.scrollAmount - (float) (scrollDelta * 18.0),
                 0.0F,
                 this.maxScroll
@@ -114,12 +116,15 @@ public final class XenoScroller extends AbstractContainerEventHandler implements
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         int trackX = this.x + (this.thumbWidth - 1) / 2;
         graphics.fill(trackX, this.y, trackX + 1, this.y + this.trackHeight, TRACK_COLOR);
 
         int thumbX = this.x;
         int thumbY = this.getThumbY();
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        double mouseX = mc.mouseHandler.getScaledXPos(mc.getWindow());
+        double mouseY = mc.mouseHandler.getScaledYPos(mc.getWindow());
         boolean thumbHovered = mouseX >= thumbX && mouseX < thumbX + this.thumbWidth
                 && mouseY >= thumbY && mouseY < thumbY + this.thumbHeight;
 
@@ -165,7 +170,7 @@ public final class XenoScroller extends AbstractContainerEventHandler implements
         }
 
         double rawY = event.y() - this.y - this.dragOffsetY;
-        float fraction = (float) Mth.clamp(rawY / usableTrack, 0.0, 1.0);
+        float fraction = (float) Math.clamp(rawY / usableTrack, 0.0, 1.0);
         this.scrollAmount = fraction * this.maxScroll;
         return true;
     }
@@ -185,7 +190,7 @@ public final class XenoScroller extends AbstractContainerEventHandler implements
     }
 
     @Override
-    public @NonNull NarrationPriority narrationPriority() {
+    public @NonNull NarrationPriority narrationPriority(net.minecraft.client.gui.narration.@NonNull NarrationTrigger trigger) {
         return NarrationPriority.NONE;
     }
 

@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,16 +12,21 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.mixin;
 
-import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.SectionBufferBuilder;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.xeno.client.common.render.chunk.XenoSectionCompiler;
+import com.xeno.client.common.render.texture.XenoSectionResultsExtension;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
 import net.minecraft.client.renderer.block.ModelBlockRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -70,15 +74,15 @@ public abstract class XenoNeoForgeSectionCompilerMixin {
 
         if (additionalRenderers != null && !additionalRenderers.isEmpty()) {
             ModelBlockRenderer blockRenderer = new ModelBlockRenderer(this.ambientOcclusion, true, this.blockColors);
-            Map<ChunkSectionLayer, BufferBuilder> startedLayers = new EnumMap<>(ChunkSectionLayer.class);
+            Map<ChunkSectionLayer, SectionBufferBuilder> startedLayers = new EnumMap<>(ChunkSectionLayer.class);
 
             ClientHooks.addAdditionalGeometry(
                 additionalRenderers,
                 layer -> {
-                    BufferBuilder builder = startedLayers.get(layer);
+                    SectionBufferBuilder builder = startedLayers.get(layer);
                     if (builder == null) {
                         ByteBufferBuilder buffer = builders.buffer(layer);
-                        builder = new BufferBuilder(buffer, PrimitiveTopology.QUADS, layer.vertexFormat());
+                        builder = new SectionBufferBuilder(buffer, PrimitiveTopology.QUADS, layer);
                         startedLayers.put(layer, builder);
                     }
                     return builder;
@@ -87,13 +91,14 @@ public abstract class XenoNeoForgeSectionCompilerMixin {
                 blockRenderer
             );
 
-            for (Map.Entry<ChunkSectionLayer, BufferBuilder> entry : startedLayers.entrySet()) {
+            for (Map.Entry<ChunkSectionLayer, SectionBufferBuilder> entry : startedLayers.entrySet()) {
                 ChunkSectionLayer layer = entry.getKey();
                 MeshData mesh = entry.getValue().build();
                 if (mesh != null) {
                     if (layer == ChunkSectionLayer.TRANSLUCENT) {
-                        results.transparencyState = mesh.sortQuads(builders.buffer(layer), vertexSorting);
+                        results.transparencyState = mesh.sortQuads(builders.buffer(layer), vertexSorting, layer);
                     }
+                    ((XenoSectionResultsExtension) (Object) results).xeno$clearFacingRanges(layer);
                     results.renderedLayers.put(layer, mesh);
                 }
             }

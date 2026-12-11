@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.fabric.client.render.frapi.mesh;
@@ -242,9 +245,9 @@ public final class XenoMeshFormat {
     private static final float NORMAL_UNPACK = 1.0f / NORMAL_PACK;
 
     public static int packNormal(float x, float y, float z) {
-        x = Mth.clamp(x, -1.0F, 1.0F);
-        y = Mth.clamp(y, -1.0F, 1.0F);
-        z = Mth.clamp(z, -1.0F, 1.0F);
+        x = Math.clamp(x, -1.0F, 1.0F);
+        y = Math.clamp(y, -1.0F, 1.0F);
+        z = Math.clamp(z, -1.0F, 1.0F);
         return ((int) (x * NORMAL_PACK) & 0xFF)
             | (((int) (y * NORMAL_PACK) & 0xFF) << 8)
             | (((int) (z * NORMAL_PACK) & 0xFF) << 16)

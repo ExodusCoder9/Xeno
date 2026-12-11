@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.config;
@@ -30,7 +33,8 @@ public final class XenoConfig {
 
     private static volatile boolean glNoErrorContext = true;
     private static volatile boolean animationCulling = true;
-    private static volatile boolean nativeOcclusionCulling = true;
+    private static volatile boolean particleCulling = true;
+    private static volatile boolean particleBatching = true;
 
     static {
         load();
@@ -58,12 +62,21 @@ public final class XenoConfig {
         save();
     }
 
-    public static boolean isNativeOcclusionCulling() {
-        return nativeOcclusionCulling;
+    public static boolean isParticleCulling() {
+        return particleCulling;
     }
 
-    public static void setNativeOcclusionCulling(boolean enabled) {
-        nativeOcclusionCulling = enabled;
+    public static void setParticleCulling(boolean enabled) {
+        particleCulling = enabled;
+        save();
+    }
+
+    public static boolean isParticleBatching() {
+        return particleBatching;
+    }
+
+    public static void setParticleBatching(boolean enabled) {
+        particleBatching = enabled;
         save();
     }
 
@@ -76,7 +89,8 @@ public final class XenoConfig {
             props.load(in);
             glNoErrorContext = Boolean.parseBoolean(props.getProperty("glNoErrorContext", "true"));
             animationCulling = Boolean.parseBoolean(props.getProperty("animationCulling", "true"));
-            nativeOcclusionCulling = Boolean.parseBoolean(props.getProperty("nativeOcclusionCulling", "true"));
+            particleCulling = Boolean.parseBoolean(props.getProperty("particleCulling", "true"));
+            particleBatching = Boolean.parseBoolean(props.getProperty("particleBatching", "true"));
             XenoSpriteTracker.setAnimationCullingEnabled(animationCulling);
         } catch (IOException ignored) {
         }
@@ -86,7 +100,8 @@ public final class XenoConfig {
         Properties props = new Properties();
         props.setProperty("glNoErrorContext", Boolean.toString(glNoErrorContext));
         props.setProperty("animationCulling", Boolean.toString(animationCulling));
-        props.setProperty("nativeOcclusionCulling", Boolean.toString(nativeOcclusionCulling));
+        props.setProperty("particleCulling", Boolean.toString(particleCulling));
+        props.setProperty("particleBatching", Boolean.toString(particleBatching));
         try {
             Path parent = CONFIG_PATH.getParent();
             if (parent != null) {

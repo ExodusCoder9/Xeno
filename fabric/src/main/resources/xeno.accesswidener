@@ -1,6 +1,6 @@
 accessWidener v2 official
 
-accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$SectionTask isCancelled Ljava/util/concurrent/atomic/AtomicBoolean;
+accessible field net/minecraft/client/renderer/chunk/SectionRenderDispatcher$RenderSection$SectionTask isCancelled Z
 accessible class net/minecraft/client/renderer/CloudRenderer$RelativeCameraPos
 accessible field net/minecraft/client/renderer/LevelRenderer visibleSections Lit/unimi/dsi/fastutil/objects/ObjectArrayList;
 accessible class net/minecraft/client/renderer/LevelRenderer$ChunkDrawGroup
@@ -11,3 +11,5 @@ accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/min
 accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
 accessible method net/minecraft/world/level/chunk/PalettedContainer$Data storage ()Lnet/minecraft/util/BitStorage;
 accessible method net/minecraft/world/level/chunk/PalettedContainer$Data palette ()Lnet/minecraft/world/level/chunk/Palette;
+accessible method net/minecraft/client/gui/components/debug/DebugGroup <init> (Lnet/minecraft/network/chat/Component;Ljava/util/OptionalInt;Ljava/util/Optional;)V
+accessible method net/minecraft/client/renderer/chunk/ChunkSectionsToRender <init> (Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;I)V

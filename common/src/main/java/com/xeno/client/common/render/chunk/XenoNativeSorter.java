@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.chunk;
@@ -37,21 +40,13 @@ import java.util.Locale;
 public final class XenoNativeSorter {
     private static final MethodHandle SORT_HANDLE;
     private static final MethodHandle SORT_DISTANCE_HANDLE;
-    private static final MethodHandle RESOLVE_VIS_HANDLE;
-    private static final MethodHandle PACK_SECTIONS_HANDLE;
-    private static final MethodHandle PACK_DRAWS_HANDLE;
     private static final MethodHandle BLEND_TINT_HANDLE;
-    private static final SymbolLookup LOOKUP;
     private static final boolean AVAILABLE;
     private static final ThreadLocal<NativeScratch> TLS_SCRATCH = ThreadLocal.withInitial(NativeScratch::new);
 
     static {
-        SymbolLookup libLookup = null;
         MethodHandle sortH = null;
         MethodHandle distH = null;
-        MethodHandle visH = null;
-        MethodHandle secH = null;
-        MethodHandle drawH = null;
         MethodHandle tintH = null;
         boolean ok = false;
         try {
@@ -64,14 +59,10 @@ public final class XenoNativeSorter {
                         tempFile.toFile().deleteOnExit();
                         Files.copy(in, tempFile, StandardCopyOption.REPLACE_EXISTING);
                         SymbolLookup lookup = SymbolLookup.libraryLookup(tempFile, Arena.global());
-                        libLookup = lookup;
                         Linker linker = Linker.nativeLinker();
 
                         MemorySegment sortSym = lookup.find("xeno_sort_translucent_quads").orElse(null);
                         MemorySegment distSym = lookup.find("xeno_sort_distance_indices").orElse(null);
-                        MemorySegment visSym = lookup.find("xeno_resolve_vis_graph").orElse(null);
-                        MemorySegment secSym = lookup.find("xeno_pack_section_infos").orElse(null);
-                        MemorySegment drawSym = lookup.find("xeno_pack_indexed_draws").orElse(null);
                         MemorySegment tintSym = lookup.find("xeno_blend_tint_slice").orElse(null);
 
                         if (sortSym != null) {
@@ -88,22 +79,6 @@ public final class XenoNativeSorter {
                                     ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT, ValueLayout.JAVA_FLOAT
                             ));
                         }
-                        if (visSym != null) {
-                            visH = linker.downcallHandle(visSym, FunctionDescriptor.of(
-                                    ValueLayout.JAVA_LONG, ValueLayout.ADDRESS
-                            ));
-                        }
-                        if (secSym != null) {
-                            secH = linker.downcallHandle(secSym, FunctionDescriptor.ofVoid(
-                                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.ADDRESS,
-                                    ValueLayout.JAVA_INT, ValueLayout.JAVA_INT
-                            ));
-                        }
-                        if (drawSym != null) {
-                            drawH = linker.downcallHandle(drawSym, FunctionDescriptor.ofVoid(
-                                    ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT, ValueLayout.JAVA_INT
-                            ));
-                        }
                         if (tintSym != null) {
                             tintH = linker.downcallHandle(tintSym, FunctionDescriptor.ofVoid(
                                     ValueLayout.ADDRESS, ValueLayout.ADDRESS, ValueLayout.JAVA_INT
@@ -115,19 +90,12 @@ public final class XenoNativeSorter {
         } catch (Throwable ignored) {
             sortH = null;
             distH = null;
-            visH = null;
-            secH = null;
-            drawH = null;
             tintH = null;
             ok = false;
         }
         SORT_HANDLE = sortH;
         SORT_DISTANCE_HANDLE = distH;
-        RESOLVE_VIS_HANDLE = visH;
-        PACK_SECTIONS_HANDLE = secH;
-        PACK_DRAWS_HANDLE = drawH;
         BLEND_TINT_HANDLE = tintH;
-        LOOKUP = libLookup;
         AVAILABLE = ok;
     }
 
@@ -138,14 +106,9 @@ public final class XenoNativeSorter {
         return AVAILABLE;
     }
 
-    public static SymbolLookup getSymbolLookup() {
-        return LOOKUP;
-    }
-
     public static boolean sortAndWrite(
             float[] centroids,
             long outPtr,
-            long outByteSize,
             int quadCount,
             float camX,
             float camY,
@@ -189,60 +152,6 @@ public final class XenoNativeSorter {
             return result;
         } catch (Throwable ignored) {
             return null;
-        }
-    }
-
-    public static long resolveVisGraph(long[] opaqueBits) {
-        if (!AVAILABLE || RESOLVE_VIS_HANDLE == null) {
-            return -1L;
-        }
-        try {
-            long addr = TLS_SCRATCH.get().ensureA(512L);
-            MemoryAccess.copyFromLongArray(opaqueBits, 0, addr, 64);
-            return (long) RESOLVE_VIS_HANDLE.invokeExact(MemorySegment.ofAddress(addr));
-        } catch (Throwable ignored) {
-            return -1L;
-        }
-    }
-
-    public static boolean packSectionInfosPtr(long xyzAddr, long visAddr, ByteBuffer outBuf, int count, int stride) {
-        if (!AVAILABLE || PACK_SECTIONS_HANDLE == null || !outBuf.isDirect()) {
-            return false;
-        }
-        try {
-            long outAddr = MemoryAccess.getAddress(outBuf);
-            if (outAddr == 0L) {
-                return false;
-            }
-            PACK_SECTIONS_HANDLE.invokeExact(
-                    MemorySegment.ofAddress(xyzAddr),
-                    MemorySegment.ofAddress(visAddr),
-                    MemorySegment.ofAddress(outAddr),
-                    count, stride
-            );
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static boolean packIndexedDrawsPtr(long drawsAddr, ByteBuffer outBuf, int count, int stride) {
-        if (!AVAILABLE || PACK_DRAWS_HANDLE == null || !outBuf.isDirect()) {
-            return false;
-        }
-        try {
-            long outAddr = MemoryAccess.getAddress(outBuf);
-            if (outAddr == 0L) {
-                return false;
-            }
-            PACK_DRAWS_HANDLE.invokeExact(
-                    MemorySegment.ofAddress(drawsAddr),
-                    MemorySegment.ofAddress(outAddr),
-                    count, stride
-            );
-            return true;
-        } catch (Throwable ignored) {
-            return false;
         }
     }
 

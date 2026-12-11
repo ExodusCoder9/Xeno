@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -12,19 +11,22 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://gnu.org>.
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.culling;
 
-import com.xeno.client.common.render.chunk.XenoNativeSorter;
 import net.minecraft.client.renderer.chunk.VisibilitySet;
 import net.minecraft.core.Direction;
 
 public final class XenoDirectionalVisGraph {
     public static final long FULL_VISIBILITY_MASK = (1L << 36) - 1L;
     private static final int SECTION_VOLUME = 4096;
-    private static final int MIN_OPAQUE_TO_OCCLUDE = 8;
+    private static final int MIN_OPAQUE_TO_OCCLUDE = 256;
 
     private static final int STEP_X = 1;
     private static final int STEP_Z = 16;
@@ -39,6 +41,12 @@ public final class XenoDirectionalVisGraph {
 
     private static final int[] OPPOSITE_FACE = {1, 0, 3, 2, 5, 4};
     private static final Direction[] DIRECTIONS = Direction.values();
+    private static final int[] DIRECTION_SETS = {
+            (1 << FACE_WEST) | (1 << FACE_NORTH) | (1 << FACE_DOWN),
+            (1 << FACE_WEST) | (1 << FACE_NORTH) | (1 << FACE_UP),
+            (1 << FACE_WEST) | (1 << FACE_SOUTH) | (1 << FACE_DOWN),
+            (1 << FACE_EAST) | (1 << FACE_NORTH) | (1 << FACE_DOWN)
+    };
 
     private static final long[] SINGLE_FULL_MASK = {FULL_VISIBILITY_MASK};
     private static final long[] SINGLE_EMPTY_MASK = {0L};
@@ -76,27 +84,26 @@ public final class XenoDirectionalVisGraph {
         if (this.opaqueCount < MIN_OPAQUE_TO_OCCLUDE) {
             return SINGLE_FULL_MASK;
         }
-        long nativeMask = XenoNativeSorter.resolveVisGraph(this.opaqueBits);
-        if (nativeMask >= 0L) {
-            if (nativeMask == FULL_VISIBILITY_MASK) {
-                return SINGLE_FULL_MASK;
-            }
-            if (nativeMask == 0L) {
-                return SINGLE_EMPTY_MASK;
-            }
-            return new long[]{nativeMask};
-        }
         int openFaces = this.computeOpenFacesMask();
         if (openFaces == 0) {
             return SINGLE_EMPTY_MASK;
         }
 
-        System.arraycopy(this.opaqueBits, 0, this.visitedBits, 0, 64);
-        long visibilityMask = 0L;
+        long[] masks = new long[DIRECTION_SETS.length];
+        for (int s = 0; s < DIRECTION_SETS.length; s++) {
+            masks[s] = resolveForDirectionSet(DIRECTION_SETS[s], openFaces);
+        }
+        return masks;
+    }
 
-        while (openFaces != 0) {
-            int seedFace = Integer.numberOfTrailingZeros(openFaces);
-            openFaces &= ~(1 << seedFace);
+    private long resolveForDirectionSet(int dirSet, int openFaces) {
+        long mask = 0L;
+        int originFaces = (~dirSet) & 0x3F & openFaces;
+        while (originFaces != 0) {
+            int originFace = Integer.numberOfTrailingZeros(originFaces);
+            originFaces &= ~(1 << originFace);
+
+            System.arraycopy(this.opaqueBits, 0, this.visitedBits, 0, 64);
 
             int minX = 0;
             int minY = 0;
@@ -104,7 +111,7 @@ public final class XenoDirectionalVisGraph {
             int maxX = 15;
             int maxY = 15;
             int maxZ = 15;
-            switch (seedFace) {
+            switch (originFace) {
                 case FACE_DOWN -> maxY = 0;
                 case FACE_UP -> minY = 15;
                 case FACE_NORTH -> maxZ = 0;
@@ -115,36 +122,37 @@ public final class XenoDirectionalVisGraph {
                 }
             }
 
+            int reached = 0;
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     for (int x = minX; x <= maxX; x++) {
                         int idx = x | (z << 4) | (y << 8);
-                        if (!this.markVisited(idx)) {
-                            continue;
-                        }
-                        int touchedFaces = this.floodFill(idx);
-                        if (touchedFaces == 0x3F) {
-                            return SINGLE_FULL_MASK;
-                        }
-                        if (Integer.bitCount(touchedFaces) > 1) {
-                            visibilityMask |= pairVisibilityMask(touchedFaces);
-                            if (visibilityMask == FULL_VISIBILITY_MASK) {
-                                return SINGLE_FULL_MASK;
-                            }
+                        if (this.markVisited(idx)) {
+                            reached |= this.floodFillMonotonic(idx, dirSet);
                         }
                     }
                 }
             }
-        }
 
-        return new long[]{visibilityMask};
+            int oppIn = OPPOSITE_FACE[originFace];
+            while (reached != 0) {
+                int exitFace = Integer.numberOfTrailingZeros(reached);
+                reached &= ~(1 << exitFace);
+                mask |= 1L << (exitFace * 6 + oppIn);
+                mask |= 1L << (originFace * 6 + OPPOSITE_FACE[exitFace]);
+            }
+        }
+        return mask;
     }
 
     public VisibilitySet toVisibilitySet(long[] masks) {
         if (masks.length == 0) {
             return EMPTY_VISIBILITY_SET;
         }
-        long mask = masks[0];
+        long mask = 0L;
+        for (int i = 0; i < masks.length; i++) {
+            mask |= masks[i];
+        }
         if (mask == FULL_VISIBILITY_MASK) {
             return FULL_VISIBILITY_SET;
         }
@@ -162,24 +170,6 @@ public final class XenoDirectionalVisGraph {
             }
         }
         return set;
-    }
-
-    private static long pairVisibilityMask(int touchedFaces) {
-        long mask = 0L;
-        int remaining = touchedFaces;
-        while (remaining != 0) {
-            int f1 = Integer.numberOfTrailingZeros(remaining);
-            remaining &= ~(1 << f1);
-            int opp1 = OPPOSITE_FACE[f1];
-            int others = remaining;
-            while (others != 0) {
-                int f2 = Integer.numberOfTrailingZeros(others);
-                others &= ~(1 << f2);
-                mask |= 1L << (f2 * 6 + opp1);
-                mask |= 1L << (f1 * 6 + OPPOSITE_FACE[f2]);
-            }
-        }
-        return mask;
     }
 
     private int computeOpenFacesMask() {
@@ -229,10 +219,14 @@ public final class XenoDirectionalVisGraph {
         return true;
     }
 
-    private int floodFill(int startIdx) {
+    private int floodFillMonotonic(int startIdx, int dirSet) {
         int sp = 0;
         this.floodStack[sp++] = (short) startIdx;
         int reachedFaces = 0;
+
+        boolean allowDown = (dirSet & (1 << FACE_DOWN)) != 0;
+        boolean allowNorth = (dirSet & (1 << FACE_NORTH)) != 0;
+        boolean allowWest = (dirSet & (1 << FACE_WEST)) != 0;
 
         while (sp > 0) {
             int pos = this.floodStack[--sp] & 0xFFF;
@@ -240,40 +234,46 @@ public final class XenoDirectionalVisGraph {
             int z = (pos >>> 4) & 15;
             int y = (pos >>> 8) & 15;
 
-            if (y == 0) {
-                reachedFaces |= 1 << FACE_DOWN;
-            } else if (this.markVisited(pos - STEP_Y)) {
-                this.floodStack[sp++] = (short) (pos - STEP_Y);
+            if (allowDown) {
+                if (y == 0) {
+                    reachedFaces |= 1 << FACE_DOWN;
+                } else if (this.markVisited(pos - STEP_Y)) {
+                    this.floodStack[sp++] = (short) (pos - STEP_Y);
+                }
+            } else {
+                if (y == 15) {
+                    reachedFaces |= 1 << FACE_UP;
+                } else if (this.markVisited(pos + STEP_Y)) {
+                    this.floodStack[sp++] = (short) (pos + STEP_Y);
+                }
             }
 
-            if (y == 15) {
-                reachedFaces |= 1 << FACE_UP;
-            } else if (this.markVisited(pos + STEP_Y)) {
-                this.floodStack[sp++] = (short) (pos + STEP_Y);
+            if (allowNorth) {
+                if (z == 0) {
+                    reachedFaces |= 1 << FACE_NORTH;
+                } else if (this.markVisited(pos - STEP_Z)) {
+                    this.floodStack[sp++] = (short) (pos - STEP_Z);
+                }
+            } else {
+                if (z == 15) {
+                    reachedFaces |= 1 << FACE_SOUTH;
+                } else if (this.markVisited(pos + STEP_Z)) {
+                    this.floodStack[sp++] = (short) (pos + STEP_Z);
+                }
             }
 
-            if (z == 0) {
-                reachedFaces |= 1 << FACE_NORTH;
-            } else if (this.markVisited(pos - STEP_Z)) {
-                this.floodStack[sp++] = (short) (pos - STEP_Z);
-            }
-
-            if (z == 15) {
-                reachedFaces |= 1 << FACE_SOUTH;
-            } else if (this.markVisited(pos + STEP_Z)) {
-                this.floodStack[sp++] = (short) (pos + STEP_Z);
-            }
-
-            if (x == 0) {
-                reachedFaces |= 1 << FACE_WEST;
-            } else if (this.markVisited(pos - STEP_X)) {
-                this.floodStack[sp++] = (short) (pos - STEP_X);
-            }
-
-            if (x == 15) {
-                reachedFaces |= 1 << FACE_EAST;
-            } else if (this.markVisited(pos + STEP_X)) {
-                this.floodStack[sp++] = (short) (pos + STEP_X);
+            if (allowWest) {
+                if (x == 0) {
+                    reachedFaces |= 1 << FACE_WEST;
+                } else if (this.markVisited(pos - STEP_X)) {
+                    this.floodStack[sp++] = (short) (pos - STEP_X);
+                }
+            } else {
+                if (x == 15) {
+                    reachedFaces |= 1 << FACE_EAST;
+                } else if (this.markVisited(pos + STEP_X)) {
+                    this.floodStack[sp++] = (short) (pos + STEP_X);
+                }
             }
         }
 

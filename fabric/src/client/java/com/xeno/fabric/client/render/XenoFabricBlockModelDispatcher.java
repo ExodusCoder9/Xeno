@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.fabric.client.render;
@@ -21,7 +24,6 @@ import com.xeno.client.common.render.block.XenoBlockModelDispatcher;
 import com.xeno.client.common.render.block.XenoModelRenderer;
 import com.xeno.client.common.render.chunk.XenoSectionCompiler;
 import com.xeno.client.common.render.chunk.XenoSectionLayerBuffer;
-import com.xeno.fabric.client.render.frapi.XenoRegistrar;
 import com.xeno.fabric.client.render.frapi.XenoRenderer;
 import com.xeno.fabric.client.render.frapi.render.XenoAltModelBlockRenderer;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
@@ -56,20 +58,6 @@ public final class XenoFabricBlockModelDispatcher implements XenoBlockModelDispa
 
     public static void register() {
         if (!FabricLoader.getInstance().isModLoaded("fabric-renderer-api-v1")) {
-            return;
-        }
-
-        try {
-            XenoRegistrar.register();
-        } catch (UnsupportedOperationException e) {
-            LOGGER.error(
-                "Another Fabric Renderer API provider is already registered, so Xeno's FRAPI support is disabled. "
-                    + "Remove Sodium or Iris' FRAPI module, or Xeno, to avoid this conflict.",
-                e
-            );
-            return;
-        } catch (Throwable t) {
-            LOGGER.error("Failed to register Xeno's Fabric Renderer API provider", t);
             return;
         }
 
@@ -189,7 +177,7 @@ public final class XenoFabricBlockModelDispatcher implements XenoBlockModelDispa
                 return;
             }
 
-            sink.writeFrapiQuad(
+            sink.writeColoredQuad(
                 quad.x(0), quad.y(0), quad.z(0), quad.u(0), quad.v(0),
                 quad.x(1), quad.y(1), quad.z(1), quad.u(1), quad.v(1),
                 quad.x(2), quad.y(2), quad.z(2), quad.u(2), quad.v(2),

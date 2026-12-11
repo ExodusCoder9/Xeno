@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.gui.widget;
@@ -27,7 +30,6 @@ import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import org.jspecify.annotations.NonNull;
 
 public class XenoSlider extends AbstractButton {
@@ -53,7 +55,7 @@ public class XenoSlider extends AbstractButton {
 
     public XenoSlider(int x, int y, int width, int height, Component message, double initialValue, OnValueChange onChange) {
         super(x, y, width, height, message);
-        this.value = Mth.clamp(initialValue, 0.0, 1.0);
+        this.value = Math.clamp(initialValue, 0.0, 1.0);
         this.onChange = onChange;
     }
 
@@ -105,7 +107,7 @@ public class XenoSlider extends AbstractButton {
 
     private void setValue(double newValue) {
         double old = this.value;
-        this.value = Mth.clamp(newValue, 0.0, 1.0);
+        this.value = Math.clamp(newValue, 0.0, 1.0);
         if (old != this.value && this.onChange != null) {
             this.onChange.onChange(this);
         }
@@ -119,12 +121,12 @@ public class XenoSlider extends AbstractButton {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    protected void extractContents(GuiGraphicsExtractor graphics) {
         int x = this.getX();
         int y = this.getY();
         int w = this.getWidth();
         int h = this.getHeight();
-        boolean hovered = this.isHoveredOrFocused();
+        boolean hovered = this.isHovered() || this.isFocused();
 
         graphics.fill(x, y, x + w, y + h, TRACK_BG);
         graphics.outline(x, y, w, h, TRACK_BORDER);

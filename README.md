@@ -18,4 +18,5 @@ We support all hardware capable of:
 
 ## License
 
-* The content of this repository is licensed under the GPL 3.0 License by ExodusCoder9.
+This project is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)** with **The Linking Exception**. See the [LICENSE](LICENSE) file for details.
+

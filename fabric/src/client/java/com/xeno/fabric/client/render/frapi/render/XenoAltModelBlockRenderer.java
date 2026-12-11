@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.fabric.client.render.frapi.render;
@@ -30,7 +33,6 @@ import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadTransform;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.ShadeMode;
-import net.fabricmc.fabric.api.client.renderer.v1.model.FabricBlockStateModel;
 import net.fabricmc.fabric.api.client.renderer.v1.render.AltModelBlockRenderer;
 import net.fabricmc.fabric.api.client.renderer.v1.render.ExtraLightCoordsUtil;
 import net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry;
@@ -70,7 +72,6 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
     private final Predicate<@Nullable Direction> cullPredicate = this::shouldCullFace;
     private final RandomSource random = RandomSource.createThreadLocalInstance(0L);
     private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
-    private final BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
     private final Vector3f offset = new Vector3f();
     private final MutableQuadViewGeometry quadGeometry = new MutableQuadViewGeometry();
 
@@ -149,7 +150,7 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
         output.pushTransform(this);
 
         try {
-            ((FabricBlockStateModel) model).emitQuads(
+            model.emitQuads(
                 output, level, pos, blockState, this.random, this.cull ? this.cullPredicate : _ -> false
             );
         } finally {
@@ -181,7 +182,9 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
         if ((this.cacheValidMask & mask) == 0) {
             this.cacheValidMask |= mask;
             this.scratchPos.setWithOffset(this.pos, direction);
-            BlockState neighborState = this.level.getBlockState(this.scratchPos);
+            BlockState neighborState = this.terrainContext
+                ? this.lightCache.getState(this.level, this.scratchPos)
+                : this.level.getBlockState(this.scratchPos);
             if (!Block.shouldRenderFace(this.blockState, neighborState, direction)) {
                 this.shouldCullFaceCache |= mask;
                 return true;
@@ -201,11 +204,9 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
             );
 
         for (int i = 0; i < 4; i++) {
-            applyQuadShade(quad, i, result.shades[i]);
+            applyQuadShade(quad, i, result.shades[i] * result.directionalBrightness);
             quad.lightmap(i, emissive ? LightCoordsUtil.FULL_BRIGHT : ExtraLightCoordsUtil.smoothMax(quad.lightmap(i), result.lightCoords[i]));
         }
-
-        applyQuadColorScale(quad, result.directionalBrightness);
     }
 
     private static void applyQuadShade(MutableQuadView quad, int vertexIndex, float shade) {
@@ -213,16 +214,6 @@ public final class XenoAltModelBlockRenderer implements AltModelBlockRenderer, Q
             xenoQuad.applyShade(vertexIndex, shade);
         } else {
             quad.color(vertexIndex, ARGB.scaleRGB(quad.color(vertexIndex), shade));
-        }
-    }
-
-    private static void applyQuadColorScale(MutableQuadView quad, float factor) {
-        if (quad instanceof XenoMutableQuadView xenoQuad) {
-            xenoQuad.scaleColor(factor);
-        } else {
-            for (int i = 0; i < 4; i++) {
-                quad.color(i, ARGB.scaleRGB(quad.color(i), factor));
-            }
         }
     }
 

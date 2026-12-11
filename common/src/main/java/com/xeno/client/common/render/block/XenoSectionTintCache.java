@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,16 +12,26 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.render.block;
 
 import com.xeno.client.common.render.chunk.XenoNativeSorter;
+import com.xeno.client.common.render.chunk.XenoSectionCopyExtension;
+import com.xeno.client.mixin.chunk.RenderSectionRegionAccessor;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.chunk.RenderSectionRegion;
+import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.PalettedContainerRO;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
@@ -38,17 +47,32 @@ public final class XenoSectionTintCache {
 
     private final ResolverSlot[] slots = new ResolverSlot[MAX_SLOTS];
     private final BlockPos.MutableBlockPos scratchPos = new BlockPos.MutableBlockPos();
+    private final Biome[] rawBiomes = new Biome[RAW_CACHE_VOLUME];
+    private final int[] rawBiomeEpoch = new int[RAW_CACHE_VOLUME];
+    private int currentBiomeEpoch = 1;
 
+    private int sectionX;
+    private int sectionY;
+    private int sectionZ;
     private int minX;
     private int minY;
     private int minZ;
     private int blendRadius;
 
     public void reset(SectionPos sectionPos, int blendRadius) {
+        this.sectionX = sectionPos.x();
+        this.sectionY = sectionPos.y();
+        this.sectionZ = sectionPos.z();
         this.minX = sectionPos.minBlockX();
         this.minY = sectionPos.minBlockY();
         this.minZ = sectionPos.minBlockZ();
         this.blendRadius = Math.clamp(blendRadius, 0, MAX_BLEND_RADIUS);
+
+        this.currentBiomeEpoch++;
+        if (this.currentBiomeEpoch == 0) {
+            Arrays.fill(this.rawBiomeEpoch, 0);
+            this.currentBiomeEpoch = 1;
+        }
 
         for (int i = 0; i < MAX_SLOTS; i++) {
             ResolverSlot slot = this.slots[i];
@@ -58,7 +82,7 @@ public final class XenoSectionTintCache {
         }
     }
 
-    public int getBlockTint(ClientLevel level, BlockPos pos, ColorResolver resolver) {
+    public int getBlockTint(ClientLevel level, @Nullable RenderSectionRegion region, BlockPos pos, ColorResolver resolver) {
         ResolverSlot slot = getOrCreateSlot(resolver);
         if (slot == null) {
             return level.getBlockTint(pos, resolver);
@@ -84,7 +108,7 @@ public final class XenoSectionTintCache {
                         int wz = baseZ + rz;
                         int rowOff = rz * rawDim;
                         for (int rx = 0; rx < rawDim; rx++) {
-                            rawSlice[rowOff + rx] = getRawColor(level, slot, baseX + rx, by, wz);
+                            rawSlice[rowOff + rx] = getRawColor(level, region, slot, baseX + rx, by, wz);
                         }
                     }
                     if (XenoNativeSorter.blendTintSlice(rawSlice, slot.outSliceScratch, r)) {
@@ -100,19 +124,19 @@ public final class XenoSectionTintCache {
             if (slot.sectionEpoch[idx] == slot.currentSectionEpoch) {
                 return slot.sectionColors[idx];
             }
-            int color = computeBlendedColor(level, slot, bx, by, bz);
+            int color = computeBlendedColor(level, region, slot, bx, by, bz);
             slot.sectionColors[idx] = color;
             slot.sectionEpoch[idx] = slot.currentSectionEpoch;
             return color;
         }
 
-        return computeBlendedColor(level, slot, bx, by, bz);
+        return computeBlendedColor(level, region, slot, bx, by, bz);
     }
 
-    private int computeBlendedColor(ClientLevel level, ResolverSlot slot, int bx, int by, int bz) {
+    private int computeBlendedColor(ClientLevel level, @Nullable RenderSectionRegion region, ResolverSlot slot, int bx, int by, int bz) {
         int r = this.blendRadius;
         if (r <= 0) {
-            return getRawColor(level, slot, bx, by, bz);
+            return getRawColor(level, region, slot, bx, by, bz);
         }
 
         int totalR = 0;
@@ -122,7 +146,7 @@ public final class XenoSectionTintCache {
 
         for (int dz = -r; dz <= r; dz++) {
             for (int dx = -r; dx <= r; dx++) {
-                int c = getRawColor(level, slot, bx + dx, by, bz + dz);
+                int c = getRawColor(level, region, slot, bx + dx, by, bz + dz);
                 totalR += (c >>> 16) & 0xFF;
                 totalG += (c >>> 8) & 0xFF;
                 totalB += c & 0xFF;
@@ -133,7 +157,7 @@ public final class XenoSectionTintCache {
         return 0xFF000000 | ((totalR / count) << 16) | ((totalG / count) << 8) | (totalB / count);
     }
 
-    private int getRawColor(ClientLevel level, ResolverSlot slot, int x, int y, int z) {
+    private int getRawColor(ClientLevel level, @Nullable RenderSectionRegion region, ResolverSlot slot, int x, int y, int z) {
         int sx = x - this.minX + MAX_BLEND_RADIUS;
         int sy = y - this.minY;
         int sz = z - this.minZ + MAX_BLEND_RADIUS;
@@ -142,15 +166,47 @@ public final class XenoSectionTintCache {
             if (slot.rawEpoch[idx] == slot.currentSectionEpoch) {
                 return slot.rawColors[idx];
             }
-            Biome biome = level.getBiome(this.scratchPos.set(x, y, z)).value();
+            Biome biome;
+            if (this.rawBiomeEpoch[idx] == this.currentBiomeEpoch) {
+                biome = this.rawBiomes[idx];
+            } else {
+                biome = resolveBiome(level, region, x, y, z);
+                this.rawBiomes[idx] = biome;
+                this.rawBiomeEpoch[idx] = this.currentBiomeEpoch;
+            }
             int color = 0xFF000000 | slot.resolver.getColor(biome, x, z);
             slot.rawColors[idx] = color;
             slot.rawEpoch[idx] = slot.currentSectionEpoch;
             return color;
         }
 
-        Biome biome = level.getBiome(this.scratchPos.set(x, y, z)).value();
+        Biome biome = resolveBiome(level, region, x, y, z);
         return 0xFF000000 | slot.resolver.getColor(biome, x, z);
+    }
+
+    private Biome resolveBiome(ClientLevel level, @Nullable RenderSectionRegion region, int x, int y, int z) {
+        if (region != null) {
+            int secX = x >> 4;
+            int secY = y >> 4;
+            int secZ = z >> 4;
+            if (Math.abs(secX - this.sectionX) <= 1
+                    && Math.abs(secY - this.sectionY) <= 1
+                    && Math.abs(secZ - this.sectionZ) <= 1) {
+                SectionCopy copy = ((RenderSectionRegionAccessor) region).xeno$getSection(secX, secY, secZ);
+                if (copy != null) {
+                    XenoSectionCopyExtension ext = (XenoSectionCopyExtension) copy;
+                    Biome single = ext.xeno$getSingleBiome();
+                    if (single != null) {
+                        return single;
+                    }
+                    PalettedContainerRO<Holder<Biome>> biomes = ext.xeno$getBiomes();
+                    if (biomes != null) {
+                        return biomes.get(x & 15, y & 15, z & 15).value();
+                    }
+                }
+            }
+        }
+        return level.getBiome(this.scratchPos.set(x, y, z)).value();
     }
 
     private @Nullable ResolverSlot getOrCreateSlot(ColorResolver resolver) {

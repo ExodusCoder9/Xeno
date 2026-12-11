@@ -1,9 +1,8 @@
 Copyright (C) 2026 ExodusCoder9
 
 This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+it under the terms of the GNU General Public License version 3 as
+published by the Free Software Foundation.
 
 This program is distributed in the hope that it will be useful,
 but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -12,6 +11,13 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+The Linking Exception
+Additional Permission under GNU GPL version 3 section 7:
+
+As a special exception, the copyright holders of this program give you permission to compile against, import, link, load, and inject this program into Minecraft and compatible mod loaders, without requiring those external programs or libraries to be licensed under the GNU GPL.
+
+If you modify this program, or any covered work, by linking or combining it with Minecraft or compatible mod loaders (or a modified version of those libraries), containing parts covered by the terms of those libraries, the licensors of this program grant you additional permission to convey the resulting work.
 
 ======================================================================
 

@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,6 +12,10 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.fabric.client.render.frapi.quad;
@@ -93,12 +96,6 @@ public class XenoMutableQuadView extends XenoQuadView implements MutableQuadView
     public void applyShade(int vertexIndex, float shade) {
         int offset = vertexOffset(vertexIndex) + XenoMeshFormat.OFFSET_COLOR;
         this.data[offset] = ARGB.scaleRGB(this.data[offset], shade);
-    }
-
-    public void scaleColor(float factor) {
-        for (int i = 0; i < 4; i++) {
-            applyShade(i, factor);
-        }
     }
 
     @Override

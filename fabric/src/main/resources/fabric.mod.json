@@ -12,7 +12,7 @@
 		"sources": "https://github.com/ExodusCoder9/Xeno",
 		"issues": "https://github.com/ExodusCoder9/Xeno/issues"
 	},
-	"license": "GPL 3.0",
+	"license": "GPL-3.0-only WITH The-Linking-Exception",
 	"icon": "assets/xeno/icon.png",
 	"environment": "*",
 	"accessWidener": "xeno.accesswidener",
@@ -42,8 +42,8 @@
 		}
 	],
 	"depends": {
-		"fabricloader": ">=0.19.3",
-		"minecraft": "26.3.x",
+		"fabricloader": ">=0.20.1",
+		"minecraft": ">=26.4",
 		"java": ">=25"
 	}
 }

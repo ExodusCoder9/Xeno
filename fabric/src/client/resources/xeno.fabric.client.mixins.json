@@ -5,7 +5,8 @@
 	"plugin": "com.xeno.client.mixin.XenoFabricMixinConfigPlugin",
 	"client": [
 		"XenoChunkExecutorMixin",
-		"XenoItemFeatureRendererAccessor"
+		"XenoFeatureRenderDispatcherMixin",
+		"XenoRendererManagerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

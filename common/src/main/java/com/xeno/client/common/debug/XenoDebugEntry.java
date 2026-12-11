@@ -2,9 +2,8 @@
  * Copyright (C) 2026 ExodusCoder9
  *
  * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
  *
  * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -13,30 +12,44 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Additional Permission under GNU GPL version 3 section 7:
+ * This program is subject to The Linking Exception; see the LICENSE
+ * file in the root of this repository for the full exception terms.
  */
 
 package com.xeno.client.common.debug;
 
-import com.xeno.client.common.config.XenoConfig;
 import com.xeno.client.common.render.XenoChunkRenderer;
-import com.xeno.client.common.render.culling.XenoNativeOcclusion;
+import com.xeno.client.common.render.culling.XenoOcclusionCuller;
 import com.xeno.client.common.render.chunk.XenoChunkExecutorService;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.core.registries.ClientRegistries;
+import net.minecraft.client.gui.components.debug.DebugGroup;
 import net.minecraft.client.gui.components.debug.DebugScreenDisplayer;
 import net.minecraft.client.gui.components.debug.DebugScreenEntry;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 public final class XenoDebugEntry implements DebugScreenEntry {
-    public static final Identifier DEBUG_GROUP = Identifier.fromNamespaceAndPath("xeno", "debug_group");
+    public static final DebugGroup DEBUG_GROUP = new DebugGroup(Component.literal("Xeno Renderer"), OptionalInt.empty(), Optional.empty());
     public static final Identifier DEBUG_ENTRY_FULL = Identifier.fromNamespaceAndPath("xeno", "debug_full");
     public static final Identifier DEBUG_ENTRY_REDUCED = Identifier.fromNamespaceAndPath("xeno", "debug_reduced");
     public static final Identifier FPS_PERCENTILES = Identifier.fromNamespaceAndPath("xeno", "fps_percentiles");
+    public static final ResourceKey<DebugScreenEntry> DEBUG_ENTRY_FULL_KEY = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_ENTRY_FULL);
+    public static final ResourceKey<DebugScreenEntry> DEBUG_ENTRY_REDUCED_KEY = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, DEBUG_ENTRY_REDUCED);
+    public static final ResourceKey<DebugScreenEntry> FPS_PERCENTILES_KEY = ResourceKey.create(ClientRegistries.DEBUG_SCREEN_ENTRY, FPS_PERCENTILES);
 
     private static final long REFRESH_INTERVAL_NANOS = 100_000_000L;
     private static volatile String version = "0.2.4";
@@ -69,7 +82,7 @@ public final class XenoDebugEntry implements DebugScreenEntry {
 
     @Override
     public void display(
-            DebugScreenDisplayer displayer,
+            @NonNull DebugScreenDisplayer displayer,
             @Nullable Level serverOrClientLevel,
             @Nullable LevelChunk clientChunk,
             @Nullable LevelChunk serverChunk
@@ -89,16 +102,13 @@ public final class XenoDebugEntry implements DebugScreenEntry {
 
             Minecraft mc = Minecraft.getInstance();
             int unoccluded = mc.levelRenderer != null ? mc.levelRenderer.visibleSections.size() : 0;
-            boolean nativeCulling = XenoConfig.isNativeOcclusionCulling() && XenoNativeOcclusion.isAvailable();
-            String cullState = nativeCulling ? "Native" : "Vanilla";
-            String avgDuration = nativeCulling
-                    ? String.format(
-                            Locale.ROOT,
-                            "%.2fms | F %.2fms",
-                            XenoNativeOcclusion.getAverageFullBfsMs(),
-                            XenoNativeOcclusion.getAverageFrustumMs()
-                    )
-                    : "0.0ms";
+            String cullState = "Async";
+            String avgDuration = String.format(
+                    Locale.ROOT,
+                    "%.2fms | F %.2fms",
+                    XenoOcclusionCuller.getAverageFullBfsMs(),
+                    XenoOcclusionCuller.getAverageFrustumMs()
+            );
 
             if (this.verbose) {
                 int busyPct = total > 0 ? (busy * 100) / total : 0;
@@ -131,7 +141,7 @@ public final class XenoDebugEntry implements DebugScreenEntry {
         }
 
         displayer.addToGroup(DEBUG_GROUP, this.cachedHeader);
-        displayer.addToGroup(DEBUG_GROUP, this.cachedLine1);
+        displayer.addToGroup(DEBUG_GROUP, Objects.requireNonNull(this.cachedLine1));
         if (this.cachedLine2 != null) {
             displayer.addToGroup(DEBUG_GROUP, this.cachedLine2);
         }
