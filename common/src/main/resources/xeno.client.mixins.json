@@ -47,6 +47,7 @@
     "render.XenoOctreeLeafMixin",
     "render.XenoScreenEffectRendererMixin",
     "render.XenoShaderManagerMixin",
+    "storage.PalettedContainerMixin",
     "texture.ClientPackSourceMixin",
     "texture.XenoAnimationStateMixin",
     "texture.XenoSpriteContentsMixin",

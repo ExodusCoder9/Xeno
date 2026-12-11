@@ -118,6 +118,11 @@ public final class MemoryAccess {
     }
 
     @Deprecated(since="0.1.0", forRemoval=true)
+    public static long getLong(long address) {
+        return UNSAFE.getLong(null, address);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
     public static float getFloat(long address) {
         return UNSAFE.getFloat(null, address);
     }
@@ -215,6 +220,11 @@ public final class MemoryAccess {
     @Deprecated(since="0.1.0", forRemoval=true)
     public static void copyFromLongArray(long[] src, int srcOffset, long dstAddress, int longCount) {
         UNSAFE.copyMemory(src, LONG_ARRAY_BASE_OFFSET + (long) srcOffset * 8L, null, dstAddress, (long) longCount * 8L);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void copyToLongArray(long srcAddress, long[] dst, int dstOffset, int longCount) {
+        UNSAFE.copyMemory(null, srcAddress, dst, LONG_ARRAY_BASE_OFFSET + (long) dstOffset * 8L, (long) longCount * 8L);
     }
 
     @Deprecated(since="0.1.0", forRemoval=true)
