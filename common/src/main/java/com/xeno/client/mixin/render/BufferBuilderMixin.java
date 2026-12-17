@@ -24,6 +24,7 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.xeno.client.common.render.entity.XenoBufferWriter;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -40,6 +41,11 @@ public abstract class BufferBuilderMixin implements XenoBufferWriter {
     @Shadow private boolean entityFormat;
     @Final
     @Shadow private VertexFormat format;
+    @Final
+    @Shadow private PrimitiveTopology primitiveTopology;
+    @Shadow private long vertexPointer;
+    @Shadow private int elementsToFill;
+    @Shadow private boolean building;
 
     @Shadow private void ensureBuilding() {}
     @Shadow private void endLastVertex() {}
@@ -65,5 +71,18 @@ public abstract class BufferBuilderMixin implements XenoBufferWriter {
         this.endLastVertex();
         this.vertices += count;
         return this.buffer.reserve(this.vertexSize * count);
+    }
+
+    @Override
+    public boolean xeno$matches(PrimitiveTopology topology, VertexFormat format) {
+        return this.primitiveTopology == topology && this.format == format;
+    }
+
+    @Override
+    public void xeno$resetForReuse() {
+        this.vertices = 0;
+        this.vertexPointer = -1L;
+        this.elementsToFill = 0;
+        this.building = true;
     }
 }

@@ -13,3 +13,7 @@ accessible method net/minecraft/world/level/chunk/PalettedContainer$Data storage
 accessible method net/minecraft/world/level/chunk/PalettedContainer$Data palette ()Lnet/minecraft/world/level/chunk/Palette;
 accessible method net/minecraft/client/gui/components/debug/DebugGroup <init> (Lnet/minecraft/network/chat/Component;Ljava/util/OptionalInt;Ljava/util/Optional;)V
 accessible method net/minecraft/client/renderer/chunk/ChunkSectionsToRender <init> (Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;I)V
+accessible class net/minecraft/client/gui/Font$PreparedTextBuilder
+accessible method net/minecraft/client/gui/Font$PreparedTextBuilder <init> (Lnet/minecraft/client/gui/Font;FFIIZZ)V
+accessible class net/minecraft/client/gui/font/glyphs/BakedSheetGlyph$GlyphInstance
+accessible method net/minecraft/client/gui/font/glyphs/BakedSheetGlyph$GlyphInstance <init> (FFIILnet/minecraft/client/gui/font/glyphs/BakedSheetGlyph;Lnet/minecraft/network/chat/Style;FF)V

@@ -32,7 +32,7 @@ import org.spongepowered.asm.mixin.Overwrite;
 public abstract class XenoRenderSectionSortMixin {
     /**
      * @author ExodusCoder9
-     * @reason Supply DistanceSorting with relative coordinates for our sorting.
+     * @reason createVertexSorting
      */
     @Overwrite
     private VertexSorting createVertexSorting(SectionPos sectionPos, Vec3 cameraPos) {

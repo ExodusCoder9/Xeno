@@ -21,7 +21,9 @@
 package com.xeno.client.mixin;
 
 import com.xeno.fabric.client.render.frapi.render.XenoExtendedBlockModelFeatureRenderer;
+import com.xeno.fabric.client.render.frapi.render.XenoExtendedItemFeatureRenderer;
 import net.fabricmc.fabric.api.client.renderer.v1.render.submit.ExtendedBlockModelSubmit;
+import net.fabricmc.fabric.api.client.renderer.v1.render.submit.ExtendedItemSubmit;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.feature.FeatureRendererMap;
 import org.spongepowered.asm.mixin.Final;
@@ -40,5 +42,6 @@ public abstract class XenoFeatureRenderDispatcherMixin {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void xeno$registerExtendedBlockModelRenderer(CallbackInfo ci) {
         this.featureRenderers.put(ExtendedBlockModelSubmit.TYPE, new XenoExtendedBlockModelFeatureRenderer());
+        this.featureRenderers.put(ExtendedItemSubmit.TYPE, new XenoExtendedItemFeatureRenderer());
     }
 }

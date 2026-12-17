@@ -20,9 +20,6 @@
 
 package com.xeno.client.mixin.chunk;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import com.xeno.client.common.render.chunk.XenoBuildTimeEstimator;
 import com.xeno.client.common.render.chunk.XenoChunkExecutorService;
 import com.xeno.client.common.render.chunk.XenoMeshingCoordinator;
@@ -32,28 +29,37 @@ import com.xeno.client.common.render.chunk.XenoSectionDispatcherAccess;
 import com.xeno.client.common.render.chunk.XenoSectionStagingCoordinator;
 import com.xeno.client.common.render.chunk.XenoSectionTaskExtension;
 import com.xeno.client.common.render.chunk.XenoSectionTaskQueue;
+import com.xeno.client.common.render.chunk.XenoSectionUberBuffersExtension;
 import com.xeno.client.common.render.chunk.XenoStagingAccess;
 import com.xeno.client.common.render.chunk.XenoUploadBufferPool;
 import com.xeno.client.common.render.texture.XenoCompiledSectionMeshExtension;
+import net.minecraft.CrashReport;
 import net.minecraft.TracingExecutor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SectionBufferBuilderPack;
 import net.minecraft.client.renderer.SectionBufferBuilderPool;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.SectionTaskDynamicQueue;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -74,6 +80,18 @@ public abstract class XenoSectionRenderDispatcherMixin implements XenoStagingAcc
     @Shadow
     @Final
     private SectionBufferBuilderPool bufferPool;
+
+    @Shadow
+    @Final
+    private TracingExecutor executor;
+
+    @Shadow
+    @Final
+    private AtomicReference<Vec3> cameraPosition;
+
+    @Shadow
+    @Final
+    private Map<ChunkSectionLayer, ?> chunkUberBuffers;
 
     @Shadow
     private volatile boolean closed;
@@ -105,11 +123,11 @@ public abstract class XenoSectionRenderDispatcherMixin implements XenoStagingAcc
     @Unique
     private boolean xeno$drainingUploads;
 
-    @WrapOperation(
+    @Redirect(
         method = "<init>",
-        at = @At(value = "NEW", target = "Lnet/minecraft/client/renderer/chunk/SectionTaskDynamicQueue;")
+        at = @At(value = "NEW", target = "()Lnet/minecraft/client/renderer/chunk/SectionTaskDynamicQueue;")
     )
-    private static SectionTaskDynamicQueue xeno$useXenoTaskQueue(Operation<SectionTaskDynamicQueue> original) {
+    private static SectionTaskDynamicQueue xeno$useXenoTaskQueue() {
         return new XenoSectionTaskQueue();
     }
 
@@ -119,11 +137,37 @@ public abstract class XenoSectionRenderDispatcherMixin implements XenoStagingAcc
         XenoSectionStagingCoordinator.setActiveDispatcher(this);
     }
 
-    @Inject(method = "runTask", at = @At("HEAD"), cancellable = true)
-    private void xeno$skipPollWhenPoolEmpty(CallbackInfo ci) {
+    /**
+     * @author ExodusCoder9
+     * @reason runTask
+     */
+    @Overwrite
+    private void runTask() {
         if (this.closed || this.bufferPool.isEmpty()) {
-            ci.cancel();
+            return;
         }
+        SectionRenderDispatcher.RenderSection.SectionTask task = this.queue.poll(this.cameraPosition.get());
+        if (task == null || ((XenoSectionTaskExtension) task).xeno$isCompleted() || task.isCancelled) {
+            return;
+        }
+        try {
+            SectionBufferBuilderPack pack = Objects.requireNonNull(this.bufferPool.acquire());
+            switch (task.runTask(pack)) {
+                case SUCCESSFUL -> pack.clearAll();
+                case CANCELLED -> pack.discardAll();
+            }
+            this.bufferPool.release(pack);
+            this.executor.execute(this::runTask);
+        } catch (NullPointerException ignored) {
+            this.queue.add(task);
+        } catch (Exception e) {
+            Minecraft.getInstance().delayCrash(CrashReport.forThrowable(e, "Batching sections"));
+        }
+    }
+
+    @Override
+    public @Nullable XenoSectionUberBuffersExtension xeno$getUberBuffers(ChunkSectionLayer layer) {
+        return (XenoSectionUberBuffersExtension) this.chunkUberBuffers.get(layer);
     }
 
     @Inject(method = "schedule", at = @At("HEAD"))
@@ -131,19 +175,19 @@ public abstract class XenoSectionRenderDispatcherMixin implements XenoStagingAcc
         XenoMeshingCoordinator.onTaskScheduled(task, (SectionRenderDispatcher) (Object) this);
     }
 
-    @WrapOperation(
+    @Redirect(
         method = "schedule",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/TracingExecutor;execute(Ljava/lang/Runnable;)V")
     )
     private void xeno$throttleScheduleWakeup(
             TracingExecutor executor,
             Runnable command,
-            Operation<Void> original,
-            @Local(argsOnly = true, name = "task") SectionRenderDispatcher.RenderSection.SectionTask task
+            SectionRenderDispatcher.RenderSection.SectionTask task
     ) {
         if (((XenoSectionTaskExtension) task).xeno$isImportant()
-                || XenoChunkExecutorService.getScheduledJobCount() < XenoChunkExecutorService.getTotalThreadCount()) {
-            original.call(executor, command);
+                || (XenoChunkExecutorService.getBusyThreadCount() + XenoChunkExecutorService.getScheduledJobCount())
+                < XenoChunkExecutorService.getTotalThreadCount()) {
+            executor.execute(command);
         }
     }
 

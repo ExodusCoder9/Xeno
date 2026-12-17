@@ -99,6 +99,8 @@
   "xeno.options.particle_culling.desc": "Skips drawing particles that are behind walls or off-screen.",
   "xeno.options.particle_batching": "Batched Particle Rendering",
   "xeno.options.particle_batching.desc": "Writes particle quads into the vertex buffer in batches instead of one by one.",
+  "xeno.options.fog_occlusion": "Fog Occlusion",
+  "xeno.options.fog_occlusion.desc": "Skips rendering terrain sections hidden completely behind distance or environmental fog.",
 
   "xeno.options.attack_indicator": "Attack Indicator",
   "xeno.options.attack_indicator.desc": "Changes where the weapon cooldown bar shows up.",

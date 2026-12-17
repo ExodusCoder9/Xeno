@@ -20,9 +20,14 @@
 
 package com.xeno.client.common.render.entity;
 
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+
 public interface XenoBufferWriter {
     boolean xeno$isEntityFormat();
     boolean xeno$isGlyphFormat();
     boolean xeno$isParticleFormat();
     long xeno$reserveVertices(int count);
+    boolean xeno$matches(PrimitiveTopology topology, VertexFormat format);
+    void xeno$resetForReuse();
 }

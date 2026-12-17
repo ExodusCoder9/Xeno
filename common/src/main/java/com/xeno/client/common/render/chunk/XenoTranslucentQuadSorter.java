@@ -24,6 +24,8 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.xeno.client.common.memory.MemoryAccess;
 
+import java.util.Arrays;
+
 public final class XenoTranslucentQuadSorter {
     private static final int RADIX_BITS = 8;
     private static final int RADIX_SIZE = 1 << RADIX_BITS; // 256
@@ -46,25 +48,47 @@ public final class XenoTranslucentQuadSorter {
         final int bytesPerIndex = this.indexType.bytes;
         final long byteSize = (long) n * 6L * bytesPerIndex;
         final long pointer = target.reserve((int) byteSize);
-        if (n > 1 && XenoNativeSorter.sortAndWrite(this.quadCentroids, pointer, n, camX, camY, camZ, bytesPerIndex)) {
-            return target.build();
-        }
         final ScratchBuffers scratch = SCRATCH.get();
         scratch.ensureCapacity(n);
         final int[] sortedQuads = scratch.sortedQuads;
-        if (n == 1) {
-            sortedQuads[0] = 0;
-        } else if (n <= INSERTION_SORT_THRESHOLD) {
-            sortSmall(this.quadCentroids, n, camX, camY, camZ, sortedQuads, scratch.distances);
-        } else {
-            sortRadix32(this.quadCentroids, n, camX, camY, camZ, sortedQuads, scratch);
-        }
+        sortInto(this.quadCentroids, n, camX, camY, camZ, sortedQuads, scratch);
         if (this.indexType == IndexType.SHORT) {
             writeIndicesShort(pointer, sortedQuads, n);
         } else {
             writeIndicesInt(pointer, sortedQuads, n);
         }
         return target.build();
+    }
+
+    public static void sortDistanceIndices(
+            float[] centroids,
+            int count,
+            float camX,
+            float camY,
+            float camZ,
+            int[] outIndices
+    ) {
+        final ScratchBuffers scratch = SCRATCH.get();
+        scratch.ensureCapacity(count);
+        sortInto(centroids, count, camX, camY, camZ, outIndices, scratch);
+    }
+
+    private static void sortInto(
+            float[] centroids,
+            int count,
+            float camX,
+            float camY,
+            float camZ,
+            int[] outQuads,
+            ScratchBuffers scratch
+    ) {
+        if (count == 1) {
+            outQuads[0] = 0;
+        } else if (count <= INSERTION_SORT_THRESHOLD) {
+            sortSmall(centroids, count, camX, camY, camZ, outQuads, scratch.distances);
+        } else {
+            sortRadix32(centroids, count, camX, camY, camZ, outQuads, scratch);
+        }
     }
 
     private static void sortSmall(
@@ -105,19 +129,55 @@ public final class XenoTranslucentQuadSorter {
         final int[] keysB = scratch.keysB;
         final int[] quadsA = scratch.quadsA;
         final int[] quadsB = scratch.quadsB;
+        int firstKey = 0;
+        int orDiff = 0;
         for (int i = 0; i < count; i++) {
             final int cIdx = i * 3;
             final float dx = centroids[cIdx] - camX;
             final float dy = centroids[cIdx + 1] - camY;
             final float dz = centroids[cIdx + 2] - camZ;
             final float distSq = dx * dx + dy * dy + dz * dz;
-            keysA[i] = Float.floatToRawIntBits(distSq);
+            final int bits = Float.floatToRawIntBits(distSq);
+            if (i == 0) {
+                firstKey = bits;
+            } else {
+                orDiff |= bits ^ firstKey;
+            }
+            keysA[i] = bits;
             quadsA[i] = i;
         }
-        radixPassDescending(quadsA, keysA, quadsB, keysB, count, 0, scratch.counts, scratch.offsets);
-        radixPassDescending(quadsB, keysB, quadsA, keysA, count, 8, scratch.counts, scratch.offsets);
-        radixPassDescending(quadsA, keysA, quadsB, keysB, count, 16, scratch.counts, scratch.offsets);
-        radixPassDescending(quadsB, keysB, outQuads, keysA, count, 24, scratch.counts, scratch.offsets);
+        int activePasses = 0;
+        int lastShift = -1;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            if ((orDiff & (RADIX_MASK << shift)) != 0) {
+                activePasses++;
+                lastShift = shift;
+            }
+        }
+        if (activePasses == 0) {
+            System.arraycopy(quadsA, 0, outQuads, 0, count);
+            return;
+        }
+        int[] curQuads = quadsA;
+        int[] curKeys = keysA;
+        int[] nxtQuads = quadsB;
+        int[] nxtKeys = keysB;
+        for (int shift = 0; shift <= 24; shift += 8) {
+            if ((orDiff & (RADIX_MASK << shift)) == 0) {
+                continue;
+            }
+            if (shift == lastShift) {
+                radixPassDescending(curQuads, curKeys, outQuads, nxtKeys, count, shift, scratch.counts, scratch.offsets);
+                return;
+            }
+            radixPassDescending(curQuads, curKeys, nxtQuads, nxtKeys, count, shift, scratch.counts, scratch.offsets);
+            int[] tmpQ = curQuads;
+            curQuads = nxtQuads;
+            nxtQuads = tmpQ;
+            int[] tmpK = curKeys;
+            curKeys = nxtKeys;
+            nxtKeys = tmpK;
+        }
     }
 
     private static void radixPassDescending(
@@ -126,9 +186,7 @@ public final class XenoTranslucentQuadSorter {
             int count, int shift,
             int[] counts, int[] offsets
     ) {
-        for (int i = 0; i < RADIX_SIZE; i++) {
-            counts[i] = 0;
-        }
+        Arrays.fill(counts, 0);
         for (int i = 0; i < count; i++) {
             final int bucket = (srcKeys[i] >>> shift) & RADIX_MASK;
             counts[bucket]++;

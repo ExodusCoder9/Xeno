@@ -38,15 +38,19 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.ParticleGroupRenderState;
 import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 import net.minecraft.core.SectionPos;
+import org.jspecify.annotations.NonNull;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Unique;
+
+import java.util.Arrays;
 
 @Mixin(QuadParticleGroup.class)
 public abstract class XenoQuadParticleGroupMixin extends ParticleGroup<SingleQuadParticle> {
+    @Unique
+    private SingleQuadParticle[] xeno$particleScratch = new SingleQuadParticle[256];
     @Shadow
     @Final
     private ParticleRenderType particleType;
@@ -59,15 +63,41 @@ public abstract class XenoQuadParticleGroupMixin extends ParticleGroup<SingleQua
         super(engine);
     }
 
-    @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void xeno$extractWithSectionCulling(
-        Frustum frustum,
-        Camera camera,
-        float partialTickTime,
-        CallbackInfoReturnable<ParticleGroupRenderState> cir
+    /**
+     * @author ExodusCoder9
+     * @reason extractRenderState
+     */
+    @Overwrite
+    public @NonNull ParticleGroupRenderState extractRenderState(
+            @NonNull Frustum frustum,
+            @NonNull Camera camera,
+            float partialTickTime
     ) {
+        int particleCount = this.particles.size();
+        if (particleCount == 0) {
+            return this.particleTypeRenderState;
+        }
+
+        SingleQuadParticle[] scratch = this.xeno$particleScratch;
+        if (scratch.length < particleCount) {
+            scratch = new SingleQuadParticle[Math.max(particleCount, scratch.length << 1)];
+            this.xeno$particleScratch = scratch;
+        }
+        scratch = this.particles.toArray(scratch);
+
         if (!XenoConfig.isParticleCulling()) {
-            return;
+            for (int i = 0; i < particleCount; i++) {
+                SingleQuadParticle particle = scratch[i];
+                if (particle == null) {
+                    continue;
+                }
+                XenoParticleAccessor acc = (XenoParticleAccessor) particle;
+                if (frustum.pointInFrustum(acc.xeno$getX(), acc.xeno$getY(), acc.xeno$getZ())) {
+                    particle.extract(this.particleTypeRenderState, camera, partialTickTime);
+                }
+            }
+            Arrays.fill(scratch, 0, particleCount, null);
+            return this.particleTypeRenderState;
         }
 
         XenoBranchlessFrustum branchless = frustum instanceof XenoFrustumProvider provider
@@ -80,44 +110,52 @@ public abstract class XenoQuadParticleGroupMixin extends ParticleGroup<SingleQua
         int lastSZ = 0;
         boolean lastSecVisible = true;
 
-        for (SingleQuadParticle particle : this.particles) {
-            XenoParticleAccessor pos = (XenoParticleAccessor) particle;
-            double px = pos.xeno$getX();
-            double py = pos.xeno$getY();
-            double pz = pos.xeno$getZ();
-
-            boolean inFrustum = branchless != null
-                ? branchless.pointInFrustum(px, py, pz)
-                : frustum.pointInFrustum(px, py, pz);
-            if (!inFrustum) {
-                continue;
-            }
-            if (checkOcclusion) {
-                int sx = SectionPos.posToSectionCoord(px);
-                int sy = SectionPos.posToSectionCoord(py);
-                int sz = SectionPos.posToSectionCoord(pz);
-                if (sx != lastSX || sy != lastSY || sz != lastSZ) {
-                    lastSX = sx;
-                    lastSY = sy;
-                    lastSZ = sz;
-                    lastSecVisible = XenoOcclusionCuller.isSectionVisibleInSnapshot(snap, sx, sy, sz);
-                }
-                if (!lastSecVisible) {
+        try {
+            for (int i = 0; i < particleCount; i++) {
+                SingleQuadParticle particle = scratch[i];
+                if (particle == null) {
                     continue;
                 }
-            }
+                XenoParticleAccessor pos = (XenoParticleAccessor) particle;
+                double px = pos.xeno$getX();
+                double py = pos.xeno$getY();
+                double pz = pos.xeno$getZ();
 
-            try {
-                particle.extract(this.particleTypeRenderState, camera, partialTickTime);
-            } catch (Throwable throwable) {
-                CrashReport report = CrashReport.forThrowable(throwable, "Rendering Particle");
-                CrashReportCategory category = report.addCategory("Particle being rendered");
-                category.setDetail("Particle", particle::toString);
-                category.setDetail("Particle Type", this.particleType::toString);
-                throw new ReportedException(report);
+                boolean inFrustum = branchless != null
+                    ? branchless.pointInFrustum(px, py, pz)
+                    : frustum.pointInFrustum(px, py, pz);
+                if (!inFrustum) {
+                    continue;
+                }
+                if (checkOcclusion) {
+                    int sx = SectionPos.posToSectionCoord(px);
+                    int sy = SectionPos.posToSectionCoord(py);
+                    int sz = SectionPos.posToSectionCoord(pz);
+                    if (sx != lastSX || sy != lastSY || sz != lastSZ) {
+                        lastSX = sx;
+                        lastSY = sy;
+                        lastSZ = sz;
+                        lastSecVisible = XenoOcclusionCuller.isSectionVisibleInSnapshot(snap, sx, sy, sz);
+                    }
+                    if (!lastSecVisible) {
+                        continue;
+                    }
+                }
+
+                try {
+                    particle.extract(this.particleTypeRenderState, camera, partialTickTime);
+                } catch (Throwable throwable) {
+                    CrashReport report = CrashReport.forThrowable(throwable, "Rendering Particle");
+                    CrashReportCategory category = report.addCategory("Particle being rendered");
+                    category.setDetail("Particle", particle::toString);
+                    category.setDetail("Particle Type", this.particleType::toString);
+                    throw new ReportedException(report);
+                }
             }
+        } finally {
+            Arrays.fill(scratch, 0, particleCount, null);
         }
 
-        cir.setReturnValue(this.particleTypeRenderState);
+        return this.particleTypeRenderState;
     }
 }

@@ -37,12 +37,12 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 import java.util.Objects;
@@ -76,8 +76,12 @@ public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGra
         Objects.requireNonNull(this.xeno$culler).reset(viewArea);
     }
 
-    @Inject(method = "schedulePropagationFrom", at = @At("HEAD"), cancellable = true)
-    private void xeno$onSchedulePropagation(SectionRenderDispatcher.RenderSection section, CallbackInfo ci) {
+    /**
+     * @author ExodusCoder9
+     * @reason schedulePropagationFrom
+     */
+    @Overwrite
+    public void schedulePropagationFrom(SectionRenderDispatcher.RenderSection section) {
         this.xeno$ensureInit();
         Objects.requireNonNull(this.xeno$culler).queuePropagation(section);
         Minecraft mc = Minecraft.getInstance();
@@ -87,7 +91,6 @@ public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGra
                     section.getSectionMesh().getCompileTaskStartTime()
             );
         }
-        ci.cancel();
     }
 
     @Inject(method = "updateLoadedChunks", at = @At("TAIL"))
@@ -108,16 +111,23 @@ public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGra
         Objects.requireNonNull(this.xeno$culler).recordEmptyDeltas(added, removed);
     }
 
-    @Inject(method = "expectedChunks", at = @At("HEAD"), cancellable = true)
-    private void xeno$expectedChunks(CallbackInfoReturnable<LongCollection> cir) {
+    /**
+     * @author ExodusCoder9
+     * @reason expectedChunks
+     */
+    @Overwrite
+    public LongCollection expectedChunks() {
         this.xeno$ensureInit();
-        cir.setReturnValue(Objects.requireNonNull(this.xeno$culler).getExpectedChunks());
+        return Objects.requireNonNull(this.xeno$culler).getExpectedChunks();
     }
 
-    @Inject(method = "scheduleFullUpdate", at = @At("HEAD"), cancellable = true)
-    private void xeno$scheduleFullUpdate(CameraRenderState camera, CallbackInfo ci) {
+    /**
+     * @author ExodusCoder9
+     * @reason scheduleFullUpdate
+     */
+    @Overwrite
+    private void scheduleFullUpdate(CameraRenderState camera) {
         this.xeno$ensureInit();
-        ci.cancel();
         this.needsFullUpdate = false;
         ViewArea va = this.viewArea;
         if (va == null) {
@@ -126,25 +136,30 @@ public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGra
         Objects.requireNonNull(this.xeno$culler).scheduleFullUpdate(va, camera.pos, camera.smartCull);
     }
 
-    @Inject(method = "runPartialUpdate", at = @At("HEAD"), cancellable = true)
-    private void xeno$runPartialUpdate(CameraRenderState camera, LongSet loadedExpectedChunks, CallbackInfo ci) {
+    /**
+     * @author ExodusCoder9
+     * @reason runPartialUpdate
+     */
+    @Overwrite
+    private void runPartialUpdate(CameraRenderState camera, LongSet loadedExpectedChunks) {
         this.xeno$ensureInit();
-        ci.cancel();
         if (this.viewArea == null) {
             return;
         }
         Objects.requireNonNull(this.xeno$culler).schedulePartialUpdate(camera.pos, camera.smartCull, loadedExpectedChunks);
     }
 
-    @Inject(method = "addSectionsInFrustum", at = @At("HEAD"), cancellable = true)
-    private void xeno$addSectionsInFrustum(
+    /**
+     * @author ExodusCoder9
+     * @reason addSectionsInFrustum
+     */
+    @Overwrite
+    public void addSectionsInFrustum(
             Frustum frustum,
             List<SectionRenderDispatcher.RenderSection> visibleSections,
-            List<SectionRenderDispatcher.RenderSection> nearbyVisibleSection,
-            CallbackInfo ci
+            List<SectionRenderDispatcher.RenderSection> nearbyVisibleSection
     ) {
         this.xeno$ensureInit();
-        ci.cancel();
         XenoBranchlessFrustum bf = ((XenoFrustumProvider) frustum).xeno$getBranchlessFrustum();
         Objects.requireNonNull(this.xeno$culler).frustumCullSections(bf, visibleSections, nearbyVisibleSection);
     }

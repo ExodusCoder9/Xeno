@@ -70,6 +70,8 @@ public final class XenoSectionCompiler extends SectionCompiler {
     }
     public static volatile XenoBlockModelDispatcher MODEL_DISPATCHER = XenoBlockModelDispatcher.DEFAULT;
 
+    private static final ChunkSectionLayer[] XENO_LAYERS = ChunkSectionLayer.values();
+
     private final boolean ambientOcclusion;
     private final boolean cutoutLeaves;
     private final BlockStateModelSet blockModelSet;
@@ -92,7 +94,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
         this.fluidModelSet = fluidStateModelSet;
         this.blockColors = blockColors;
         boolean compatible = true;
-        for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+        for (ChunkSectionLayer layer : XENO_LAYERS) {
             if (layer.vertexBufferFaceSize() != XenoSectionLayerBuffer.FACE_SIZE
                     || layer.vertexBufferBakedFaceSize() != XenoSectionLayerBuffer.BAKED_FACE_SIZE) {
                 compatible = false;
@@ -349,7 +351,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
     }
 
     private final class Workspace {
-        final XenoSectionLayerBuffer[] sinks = new XenoSectionLayerBuffer[ChunkSectionLayer.values().length];
+        final XenoSectionLayerBuffer[] sinks = new XenoSectionLayerBuffer[XENO_LAYERS.length];
         final XenoModelRenderer blockRenderer;
         final XenoFluidRenderer fluidRenderer;
         final BlockQuadOutput quadOutput;
@@ -369,7 +371,7 @@ public final class XenoSectionCompiler extends SectionCompiler {
             XenoLightDataCache cache = XenoLightDataCache.get();
             this.blockRenderer = new XenoModelRenderer(XenoSectionCompiler.this.ambientOcclusion, true, XenoSectionCompiler.this.blockColors, cache);
             this.fluidRenderer = new XenoFluidRenderer(XenoSectionCompiler.this.fluidModelSet, cache);
-            for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+            for (ChunkSectionLayer layer : XENO_LAYERS) {
                 this.sinks[layer.ordinal()] = new XenoSectionLayerBuffer(layer);
             }
             this.quadOutput = (x, y, z, quad, instance) -> {

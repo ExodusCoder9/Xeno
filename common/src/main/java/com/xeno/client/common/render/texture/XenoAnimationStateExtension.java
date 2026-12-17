@@ -24,4 +24,8 @@ import net.minecraft.client.renderer.texture.SpriteContents;
 
 public interface XenoAnimationStateExtension {
     void xeno$setOwner(SpriteContents owner);
+
+    boolean xeno$shouldTick();
+
+    boolean xeno$shouldDraw();
 }

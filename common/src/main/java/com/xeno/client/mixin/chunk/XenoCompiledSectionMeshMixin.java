@@ -45,7 +45,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(CompiledSectionMesh.class)
 public abstract class XenoCompiledSectionMeshMixin implements XenoCompiledSectionMeshExtension {
     @Unique
-    private static final int LAYER_COUNT = ChunkSectionLayer.values().length;
+    private static final ChunkSectionLayer[] XENO_LAYERS = ChunkSectionLayer.values();
+
+    @Unique
+    private static final int LAYER_COUNT = XENO_LAYERS.length;
 
     @Shadow
     public abstract SectionMesh.@Nullable SectionDraw getSectionDraw(ChunkSectionLayer layer);
@@ -121,7 +124,7 @@ public abstract class XenoCompiledSectionMeshMixin implements XenoCompiledSectio
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void xeno$copySectionData(TranslucencyPointOfView translucencyPointOfView, SectionCompiler.Results results, long compileTaskStartTimeNs, CallbackInfo ci) {
-        ChunkSectionLayer[] layers = ChunkSectionLayer.values();
+        ChunkSectionLayer[] layers = XENO_LAYERS;
         int activeMask = 0;
         for (int i = 0; i < layers.length; i++) {
             if (results.renderedLayers.containsKey(layers[i])) {

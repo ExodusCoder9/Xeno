@@ -23,6 +23,7 @@ package com.xeno.client.mixin.chunk;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.xeno.client.common.render.chunk.XenoRenderSectionAccess;
 import com.xeno.client.common.render.chunk.XenoSectionDispatcherAccess;
+import com.xeno.client.common.render.chunk.XenoSectionUberBuffersExtension;
 import com.xeno.client.common.render.texture.XenoCompiledSectionMeshExtension;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
@@ -30,11 +31,9 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.nio.ByteBuffer;
 
@@ -48,42 +47,83 @@ public abstract class XenoRenderSectionUploadMixin implements XenoRenderSectionA
     private volatile long sectionNode;
 
     @Shadow
+    private void vertexBufferUploadCallback(CompiledSectionMesh sectionMesh, ChunkSectionLayer layer) {
+    }
+
+    @Shadow
+    private void indexBufferUploadCallback(CompiledSectionMesh sectionMesh, ChunkSectionLayer layer, boolean sortedIndexBuffer) {
+    }
+
+    @Unique
+    private volatile @Nullable CompiledSectionMesh xeno$newestCompiledMesh;
+
+    @Unique
+    private boolean xeno$addSectionBuffersDirect(
+            ChunkSectionLayer layer,
+            CompiledSectionMesh key,
+            @Nullable ByteBuffer vertexBuffer,
+            @Nullable ByteBuffer indexBuffer
+    ) {
+        boolean allUploaded = true;
+        this.this$0.lock();
+        try {
+            if (key.getSectionDraw(layer) != null) {
+                XenoSectionUberBuffersExtension buffers = ((XenoSectionDispatcherAccess) this.this$0).xeno$getUberBuffers(layer);
+                assert buffers != null;
+                if (vertexBuffer != null) {
+                    allUploaded &= buffers.xeno$vertexBuffer().addAllocation(
+                            key,
+                            mesh -> this.vertexBufferUploadCallback(mesh, layer),
+                            vertexBuffer
+                    );
+                }
+                if (indexBuffer != null) {
+                    boolean noVertexBuffer = vertexBuffer == null;
+                    allUploaded &= buffers.xeno$indexBuffer().addAllocation(
+                            key,
+                            mesh -> this.indexBufferUploadCallback(mesh, layer, noVertexBuffer),
+                            indexBuffer
+                    );
+                } else {
+                    key.setIndexBufferUploaded(layer);
+                }
+            }
+            if (!allUploaded && RenderSystem.isOnRenderThread()) {
+                this.this$0.uploadTerrainBuffersToGpu();
+            }
+        } finally {
+            this.this$0.unlock();
+        }
+        return allUploaded;
+    }
+
+    /**
+     * @author ExodusCoder9
+     * @reason addSectionBuffersToUberBuffer
+     */
+    @Overwrite
     private boolean addSectionBuffersToUberBuffer(
             ChunkSectionLayer layer,
             CompiledSectionMesh key,
             @Nullable ByteBuffer vertexBuffer,
             @Nullable ByteBuffer indexBuffer
     ) {
-        return false;
-    }
-
-    @Unique
-    private volatile @Nullable CompiledSectionMesh xeno$newestCompiledMesh;
-
-    @Inject(method = "addSectionBuffersToUberBuffer", at = @At("HEAD"), cancellable = true)
-    private void xeno$deferOffThreadUpload(
-            ChunkSectionLayer layer,
-            CompiledSectionMesh key,
-            @Nullable ByteBuffer vertexBuffer,
-            @Nullable ByteBuffer indexBuffer,
-            CallbackInfoReturnable<Boolean> cir
-    ) {
-        if (RenderSystem.isOnRenderThread()) {
-            return;
+        if (!RenderSystem.isOnRenderThread()) {
+            boolean priority = ((XenoCompiledSectionMeshExtension) key).xeno$isImportant();
+            XenoSectionDispatcherAccess access = (XenoSectionDispatcherAccess) this.this$0;
+            if (access.xeno$enqueuePendingUpload(
+                    (SectionRenderDispatcher.RenderSection) (Object) this,
+                    this.sectionNode,
+                    layer,
+                    key,
+                    vertexBuffer,
+                    indexBuffer,
+                    priority
+            )) {
+                return true;
+            }
         }
-        boolean priority = ((XenoCompiledSectionMeshExtension) key).xeno$isImportant();
-        XenoSectionDispatcherAccess access = (XenoSectionDispatcherAccess) this.this$0;
-        if (access.xeno$enqueuePendingUpload(
-                (SectionRenderDispatcher.RenderSection) (Object) this,
-                this.sectionNode,
-                layer,
-                key,
-                vertexBuffer,
-                indexBuffer,
-                priority
-        )) {
-            cir.setReturnValue(true);
-        }
+        return this.xeno$addSectionBuffersDirect(layer, key, vertexBuffer, indexBuffer);
     }
 
     @Override
@@ -103,6 +143,6 @@ public abstract class XenoRenderSectionUploadMixin implements XenoRenderSectionA
             @Nullable ByteBuffer vertexBuffer,
             @Nullable ByteBuffer indexBuffer
     ) {
-        return this.addSectionBuffersToUberBuffer(layer, mesh, vertexBuffer, indexBuffer);
+        return this.xeno$addSectionBuffersDirect(layer, mesh, vertexBuffer, indexBuffer);
     }
 }

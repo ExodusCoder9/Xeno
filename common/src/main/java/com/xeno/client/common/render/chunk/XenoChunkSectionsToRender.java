@@ -81,8 +81,8 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
     private final @Nullable IntBuffer glCountsView;
     private final @Nullable IntBuffer glBaseVertsView;
     private final @Nullable GpuBufferSlice indirectCmdSlice;
-    private final ByteBuffer pushBuf = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder());
-    private final long pushAddr = MemoryAccess.getAddress(this.pushBuf);
+    private static final ByteBuffer PUSH_BUF = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder());
+    private static final long PUSH_ADDR = MemoryAccess.getAddress(PUSH_BUF);
 
     public XenoChunkSectionsToRender(
         GpuBufferSlice terrainTransformUBO,
@@ -139,9 +139,9 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
             case GL_MULTIDRAW, VANILLA_FALLBACK -> Integer.MAX_VALUE;
         };
 
-        MemoryAccess.putInt(this.pushAddr + 4L, 0);
-        MemoryAccess.putInt(this.pushAddr + 8L, 0);
-        MemoryAccess.putInt(this.pushAddr + 12L, 0);
+        MemoryAccess.putInt(PUSH_ADDR + 4L, 0);
+        MemoryAccess.putInt(PUSH_ADDR + 8L, 0);
+        MemoryAccess.putInt(PUSH_ADDR + 12L, 0);
 
         int groupCount = groups.size();
         for (int g = 0; g < groupCount; g++) {
@@ -188,9 +188,9 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
                 while (remaining > 0) {
                     int batch = Math.min(remaining, maxBatchDraws);
                     int drawStart = baseDraw + offset;
-                    MemoryAccess.putInt(this.pushAddr, drawStart);
-                    this.pushBuf.position(0);
-                    renderPass.pushConstants(this.pushBuf);
+                    MemoryAccess.putInt(PUSH_ADDR, drawStart);
+                    PUSH_BUF.position(0);
+                    renderPass.pushConstants(PUSH_BUF);
 
                     this.vkMultiDrawView.limit((drawStart + batch) * 3).position(drawStart * 3);
                     renderPass.multiDrawIndexed(this.vkMultiDrawView, 1, 0, batch);
@@ -200,12 +200,14 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
                 }
             }
             case GL_MULTIDRAW -> {
-                if (this.glPtrsView == null || this.glCountsView == null || this.glBaseVertsView == null) {
+                if (this.glPtrsView == null || this.glCountsView == null || this.glBaseVertsView == null || this.sectionDataSlice == null) {
                     return;
                 }
-                MemoryAccess.putInt(this.pushAddr, baseDraw);
-                this.pushBuf.position(0);
-                renderPass.pushConstants(this.pushBuf);
+                // RenderPearl's OpenGl backend uses glTexBuffer (ignoring slice.offset()), so offset the draw index on CPU.
+                int sectionDrawOffset = (int) (this.sectionDataSlice.offset() >> 5);
+                MemoryAccess.putInt(PUSH_ADDR, baseDraw + sectionDrawOffset);
+                PUSH_BUF.position(0);
+                renderPass.pushConstants(PUSH_BUF);
 
                 this.glPtrsView.limit(baseDraw + remaining).position(baseDraw);
                 this.glCountsView.limit(baseDraw + remaining).position(baseDraw);
@@ -219,9 +221,9 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
                 while (remaining > 0) {
                     int batch = Math.min(remaining, maxBatchDraws);
                     int drawStart = baseDraw + offset;
-                    MemoryAccess.putInt(this.pushAddr, drawStart);
-                    this.pushBuf.position(0);
-                    renderPass.pushConstants(this.pushBuf);
+                    MemoryAccess.putInt(PUSH_ADDR, drawStart);
+                    PUSH_BUF.position(0);
+                    renderPass.pushConstants(PUSH_BUF);
 
                     GpuBufferSlice slice = this.indirectCmdSlice.slice(
                         (long) drawStart * VK_INDIRECT_BYTES_PER_DRAW,

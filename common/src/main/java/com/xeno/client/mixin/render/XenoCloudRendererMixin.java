@@ -48,7 +48,7 @@ public abstract class XenoCloudRendererMixin {
 
     /**
      * @author ExodusCoder9
-     * @reason Build Mesh
+     * @reason buildMesh
      */
     @Overwrite
     private void buildMesh(

@@ -23,14 +23,16 @@ package com.xeno.client.mixin.chunk;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.xeno.client.common.render.chunk.XenoDistanceSorting;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(VertexSorting.class)
 public interface XenoVertexSortingMixin {
-    @Inject(method = "byDistance(FFF)Lcom/mojang/blaze3d/vertex/VertexSorting;", at = @At("HEAD"), cancellable = true)
-    private static void xeno$onByDistance(float x, float y, float z, CallbackInfoReturnable<VertexSorting> cir) {
-        cir.setReturnValue(new XenoDistanceSorting(x, y, z));
+    /**
+     * @author ExodusCoder9
+     * @reason byDistance
+     */
+    @Overwrite
+    static VertexSorting byDistance(float x, float y, float z) {
+        return new XenoDistanceSorting(x, y, z);
     }
 }

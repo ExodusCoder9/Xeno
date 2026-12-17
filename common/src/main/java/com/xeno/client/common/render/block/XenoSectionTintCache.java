@@ -20,10 +20,11 @@
 
 package com.xeno.client.common.render.block;
 
-import com.xeno.client.common.render.chunk.XenoNativeSorter;
 import com.xeno.client.common.render.chunk.XenoSectionCopyExtension;
 import com.xeno.client.mixin.chunk.RenderSectionRegionAccessor;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.core.BlockPos;
@@ -97,13 +98,13 @@ public final class XenoSectionTintCache {
         int relZ = bz - this.minZ;
 
         if ((relX | relY | relZ) >= 0 && relX < SECTION_SIZE && relY < SECTION_SIZE && relZ < SECTION_SIZE) {
-            if (this.blendRadius >= 2 && XenoNativeSorter.isAvailable()) {
+            if (this.blendRadius >= 2) {
                 if (slot.sliceEpoch[relY] != slot.currentSectionEpoch) {
                     int r = this.blendRadius;
                     int rawDim = SECTION_SIZE + 2 * r;
                     int baseX = this.minX - r;
                     int baseZ = this.minZ - r;
-                    int[] rawSlice = slot.rawSliceScratch;
+                    int[] rawSlice = slot.rawSlice;
                     for (int rz = 0; rz < rawDim; rz++) {
                         int wz = baseZ + rz;
                         int rowOff = rz * rawDim;
@@ -111,11 +112,17 @@ public final class XenoSectionTintCache {
                             rawSlice[rowOff + rx] = getRawColor(level, region, slot, baseX + rx, by, wz);
                         }
                     }
-                    if (XenoNativeSorter.blendTintSlice(rawSlice, slot.outSliceScratch, r)) {
-                        System.arraycopy(slot.outSliceScratch, 0, slot.sectionColors, relY << 8, 256);
-                        slot.sliceEpoch[relY] = slot.currentSectionEpoch;
-                        return slot.sectionColors[(relY << 8) | (relZ << 4) | relX];
-                    }
+                    blendTintSliceJava(
+                            rawSlice,
+                            slot.horizR,
+                            slot.horizG,
+                            slot.horizB,
+                            slot.sectionColors,
+                            relY << 8,
+                            r
+                    );
+                    slot.sliceEpoch[relY] = slot.currentSectionEpoch;
+                    return slot.sectionColors[(relY << 8) | (relZ << 4) | relX];
                 } else {
                     return slot.sectionColors[(relY << 8) | (relZ << 4) | relX];
                 }
@@ -131,6 +138,68 @@ public final class XenoSectionTintCache {
         }
 
         return computeBlendedColor(level, region, slot, bx, by, bz);
+    }
+
+    private static void blendTintSliceJava(
+            int[] rawSlice,
+            int[] horizR,
+            int[] horizG,
+            int[] horizB,
+            int[] sectionColors,
+            int outOffset,
+            int r
+    ) {
+        int span = 2 * r + 1;
+        int rawDim = SECTION_SIZE + 2 * r;
+        for (int rz = 0; rz < rawDim; rz++) {
+            int rowOff = rz * rawDim;
+            int outRowOff = rz * SECTION_SIZE;
+            int sumR = 0;
+            int sumG = 0;
+            int sumB = 0;
+            for (int rx = 0; rx < span; rx++) {
+                int c = rawSlice[rowOff + rx];
+                sumR += (c >>> 16) & 0xFF;
+                sumG += (c >>> 8) & 0xFF;
+                sumB += c & 0xFF;
+            }
+            horizR[outRowOff] = sumR;
+            horizG[outRowOff] = sumG;
+            horizB[outRowOff] = sumB;
+            for (int ox = 1; ox < SECTION_SIZE; ox++) {
+                int addC = rawSlice[rowOff + ox + span - 1];
+                int subC = rawSlice[rowOff + ox - 1];
+                sumR += ((addC >>> 16) & 0xFF) - ((subC >>> 16) & 0xFF);
+                sumG += ((addC >>> 8) & 0xFF) - ((subC >>> 8) & 0xFF);
+                sumB += (addC & 0xFF) - (subC & 0xFF);
+                horizR[outRowOff + ox] = sumR;
+                horizG[outRowOff + ox] = sumG;
+                horizB[outRowOff + ox] = sumB;
+            }
+        }
+
+        int area = span * span;
+        for (int ox = 0; ox < SECTION_SIZE; ox++) {
+            int sumR = 0;
+            int sumG = 0;
+            int sumB = 0;
+            for (int rz = 0; rz < span; rz++) {
+                int hIdx = rz * SECTION_SIZE + ox;
+                sumR += horizR[hIdx];
+                sumG += horizG[hIdx];
+                sumB += horizB[hIdx];
+            }
+            sectionColors[outOffset + ox] = 0xFF000000 | ((sumR / area) << 16) | ((sumG / area) << 8) | (sumB / area);
+            for (int oz = 1; oz < SECTION_SIZE; oz++) {
+                int addIdx = (oz + span - 1) * SECTION_SIZE + ox;
+                int subIdx = (oz - 1) * SECTION_SIZE + ox;
+                sumR += horizR[addIdx] - horizR[subIdx];
+                sumG += horizG[addIdx] - horizG[subIdx];
+                sumB += horizB[addIdx] - horizB[subIdx];
+                sectionColors[outOffset + (oz << 4) + ox] =
+                        0xFF000000 | ((sumR / area) << 16) | ((sumG / area) << 8) | (sumB / area);
+            }
+        }
     }
 
     private int computeBlendedColor(ClientLevel level, @Nullable RenderSectionRegion region, ResolverSlot slot, int bx, int by, int bz) {
@@ -174,14 +243,14 @@ public final class XenoSectionTintCache {
                 this.rawBiomes[idx] = biome;
                 this.rawBiomeEpoch[idx] = this.currentBiomeEpoch;
             }
-            int color = 0xFF000000 | slot.resolver.getColor(biome, x, z);
+            int color = slot.resolveColor(biome, x, z);
             slot.rawColors[idx] = color;
             slot.rawEpoch[idx] = slot.currentSectionEpoch;
             return color;
         }
 
         Biome biome = resolveBiome(level, region, x, y, z);
-        return 0xFF000000 | slot.resolver.getColor(biome, x, z);
+        return slot.resolveColor(biome, x, z);
     }
 
     private Biome resolveBiome(ClientLevel level, @Nullable RenderSectionRegion region, int x, int y, int z) {
@@ -226,17 +295,42 @@ public final class XenoSectionTintCache {
 
     private static final class ResolverSlot {
         final ColorResolver resolver;
+        final @Nullable Reference2IntOpenHashMap<Biome> biomeColorCache;
         final int[] sectionColors = new int[SECTION_VOLUME];
         final int[] sectionEpoch = new int[SECTION_VOLUME];
         final int[] rawColors = new int[RAW_CACHE_VOLUME];
         final int[] rawEpoch = new int[RAW_CACHE_VOLUME];
         final int[] sliceEpoch = new int[SECTION_SIZE];
-        final int[] rawSliceScratch = new int[MAX_SLICE_AREA];
-        final int[] outSliceScratch = new int[SECTION_SIZE * SECTION_SIZE];
+        final int[] rawSlice = new int[MAX_SLICE_AREA];
+        final int[] horizR = new int[MAX_SLICE_SIZE * SECTION_SIZE];
+        final int[] horizG = new int[MAX_SLICE_SIZE * SECTION_SIZE];
+        final int[] horizB = new int[MAX_SLICE_SIZE * SECTION_SIZE];
         int currentSectionEpoch = 1;
 
         ResolverSlot(ColorResolver resolver) {
             this.resolver = resolver;
+            boolean positionIndependent = resolver == BiomeColors.FOLIAGE_COLOR_RESOLVER
+                    || resolver == BiomeColors.DRY_FOLIAGE_COLOR_RESOLVER
+                    || resolver == BiomeColors.WATER_COLOR_RESOLVER;
+            if (positionIndependent) {
+                this.biomeColorCache = new Reference2IntOpenHashMap<>(32);
+                this.biomeColorCache.defaultReturnValue(Integer.MIN_VALUE);
+            } else {
+                this.biomeColorCache = null;
+            }
+        }
+
+        int resolveColor(Biome biome, int x, int z) {
+            if (this.biomeColorCache != null) {
+                int cached = this.biomeColorCache.getInt(biome);
+                if (cached != Integer.MIN_VALUE) {
+                    return cached;
+                }
+                int computed = 0xFF000000 | this.resolver.getColor(biome, x, z);
+                this.biomeColorCache.put(biome, computed);
+                return computed;
+            }
+            return 0xFF000000 | this.resolver.getColor(biome, x, z);
         }
 
         void nextSection() {

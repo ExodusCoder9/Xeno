@@ -68,11 +68,7 @@ public final class XenoFrameTimeStatistics {
         Arrays.sort(this.scratch, 0, p50Count);
         this.p50Ns = this.scratch[(int) ((p50Count - 1) * 0.50f)];
 
-        if (n == SAMPLE_COUNT) {
-            System.arraycopy(this.samples, 0, this.scratch, 0, n);
-        } else {
-            System.arraycopy(this.samples, 0, this.scratch, 0, n);
-        }
+        System.arraycopy(this.samples, 0, this.scratch, 0, n);
         Arrays.sort(this.scratch, 0, n);
         this.p98Ns = this.scratch[(int) ((n - 1) * 0.98f)];
         this.p995Ns = this.scratch[(int) ((n - 1) * 0.995f)];

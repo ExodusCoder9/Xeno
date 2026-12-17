@@ -20,6 +20,11 @@
 
 package com.xeno.client.common.render.culling;
 
+import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
+
 public interface XenoFrustumProvider {
     XenoBranchlessFrustum xeno$getBranchlessFrustum();
+
+    void xeno$recalculate(Matrix4fc modelView, Matrix4f projection);
 }

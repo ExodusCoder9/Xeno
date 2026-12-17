@@ -41,7 +41,7 @@ public abstract class XenoMeshDataMixin {
 
     /**
      * @author ExodusCoder9
-     * @reason Decode Quad Centroids From Per Face Data using MemoryAccess
+     * @reason decodeQuadCentroidsFromPerFaceData
      */
     @Overwrite
     public static void decodeQuadCentroidsFromPerFaceData(

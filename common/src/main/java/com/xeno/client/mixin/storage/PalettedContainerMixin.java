@@ -35,7 +35,7 @@ public abstract class PalettedContainerMixin {
 
     /**
      * @author ExodusCoder9
-     * @reason Reuse thread-local int[] scratch instead of allocating per reencode
+     * @reason reencodeContents
      */
     @Overwrite
     private static <T> int[] reencodeContents(BitStorage storage, Palette<T> oldPalette, Palette<T> newPalette) {

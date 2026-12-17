@@ -39,5 +39,7 @@ public interface XenoSectionTaskExtension {
 
     boolean xeno$isMarkedCancelled();
 
+    boolean xeno$isCompleted();
+
     void xeno$markFinished();
 }

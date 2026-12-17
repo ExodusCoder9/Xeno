@@ -184,10 +184,22 @@ public final class XenoFluidRenderer {
             heightSouthEast -= 0.001F;
             heightNorthEast -= 0.001F;
 
-            Vec3 flow = fluidState.getFlow(level, pos);
+            double flowX = 0.0;
+            double flowZ = 0.0;
+            if (type instanceof net.minecraft.world.level.material.FlowingFluid) {
+                float ownHeight = fluidState.getOwnHeight();
+                flowZ -= this.computeFlowDir(level, type, ownHeight, x, y, z - 1, blockStateNorth, fluidStateNorth);
+                flowZ += this.computeFlowDir(level, type, ownHeight, x, y, z + 1, blockStateSouth, fluidStateSouth);
+                flowX -= this.computeFlowDir(level, type, ownHeight, x - 1, y, z, blockStateWest, fluidStateWest);
+                flowX += this.computeFlowDir(level, type, ownHeight, x + 1, y, z, blockStateEast, fluidStateEast);
+            } else {
+                Vec3 flow = fluidState.getFlow(level, pos);
+                flowX = flow.x;
+                flowZ = flow.z;
+            }
             float u00, u01, u10, u11, v00, v01, v10, v11;
 
-            if (flow.x == 0.0 && flow.z == 0.0) {
+            if (flowX == 0.0 && flowZ == 0.0) {
                 TextureAtlasSprite stillSprite = model.stillMaterial().sprite();
                 u00 = stillSprite.getU0();
                 v00 = stillSprite.getV0();
@@ -198,7 +210,7 @@ public final class XenoFluidRenderer {
                 u11 = u10;
                 v11 = v00;
             } else {
-                float angle = (float) Mth.atan2(flow.z, flow.x) - (float) (Math.PI / 2);
+                float angle = (float) Mth.atan2(flowZ, flowX) - (float) (Math.PI / 2);
                 float s = Mth.sin(angle) * 0.25F;
                 float c = Mth.cos(angle) * 0.25F;
                 TextureAtlasSprite flowingSprite = model.flowingMaterial().sprite();
@@ -400,6 +412,36 @@ public final class XenoFluidRenderer {
 
     private BlockState getState(BlockAndTintGetter level, BlockPos pos) {
         return this.lightCache != null ? this.lightCache.getState(level, pos) : level.getBlockState(pos);
+    }
+
+    private float computeFlowDir(
+        BlockAndTintGetter level,
+        Fluid type,
+        float selfHeight,
+        int nx,
+        int ny,
+        int nz,
+        BlockState neighborBlock,
+        FluidState neighborFluid
+    ) {
+        if (!neighborFluid.isEmpty() && !neighborFluid.is(type)) {
+            return 0.0F;
+        }
+        float h = neighborFluid.getOwnHeight();
+        if (h == 0.0F) {
+            if (!neighborBlock.is(net.minecraft.tags.BlockTags.BLOCKS_FLUID_FLOW)) {
+                this.scratchCorner.set(nx, ny - 1, nz);
+                FluidState belowFluid = this.getState(level, this.scratchCorner).getFluidState();
+                if (belowFluid.isEmpty() || belowFluid.is(type)) {
+                    h = belowFluid.getOwnHeight();
+                    if (h > 0.0F) {
+                        return selfHeight - (h - 0.8888889F);
+                    }
+                }
+            }
+            return 0.0F;
+        }
+        return h > 0.0F ? selfHeight - h : 0.0F;
     }
 
     @FunctionalInterface

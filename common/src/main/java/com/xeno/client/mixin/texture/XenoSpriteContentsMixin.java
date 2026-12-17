@@ -24,15 +24,25 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.xeno.client.common.render.texture.XenoAnimationStateExtension;
 import com.xeno.client.common.render.texture.XenoSpriteContentsExtension;
 import net.minecraft.client.renderer.texture.SpriteContents;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
+import java.util.Optional;
+
 @Mixin(SpriteContents.class)
 public abstract class XenoSpriteContentsMixin implements XenoSpriteContentsExtension {
+    @Shadow
+    @Final
+    private List<MetadataSectionType.WithValue<?>> additionalMetadata;
+
     @Shadow
     public abstract boolean isAnimated();
 
@@ -52,6 +62,22 @@ public abstract class XenoSpriteContentsMixin implements XenoSpriteContentsExten
     @Override
     public void xeno$setActive(boolean active) {
         this.xeno$active = active;
+    }
+
+    /**
+     * @author Xeno
+     * @reason getAdditionalMetadata
+     */
+    @Overwrite
+    public <T> Optional<T> getAdditionalMetadata(MetadataSectionType<T> section) {
+        List<MetadataSectionType.WithValue<?>> list = this.additionalMetadata;
+        for (int i = 0, len = list.size(); i < len; i++) {
+            Optional<T> opt = list.get(i).unwrapToType(section);
+            if (opt.isPresent()) {
+                return opt;
+            }
+        }
+        return Optional.empty();
     }
 
     @Inject(method = "createAnimationState", at = @At("RETURN"))

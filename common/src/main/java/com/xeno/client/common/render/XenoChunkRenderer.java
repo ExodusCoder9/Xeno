@@ -28,7 +28,6 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.xeno.api.XenoRenderHooks;
 import com.xeno.client.common.render.chunk.XenoSharedQuadIndexBuffer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -91,8 +90,6 @@ public final class XenoChunkRenderer {
                 renderPass.setUniform("CloudsDepthSampler", improvedFogTextures.cloudsDepthView(), nearestClamp);
             }
         }
-
-        XenoRenderHooks.invokeTerrainPassHooks(renderPass, layers);
 
         for (ChunkSectionLayer layer : layers) {
             renderPass.pushDebugGroup(() -> "Render " + layer.label());

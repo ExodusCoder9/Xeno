@@ -102,6 +102,7 @@ public final class XenoVideoSettingsScreen extends Screen {
     private boolean pendingGlNoError;
     private boolean pendingParticleCulling;
     private boolean pendingParticleBatching;
+    private boolean pendingFogOcclusion;
 
     private Monitor resolutionMonitor;
     private int pendingResolution = -1;
@@ -131,6 +132,7 @@ public final class XenoVideoSettingsScreen extends Screen {
         this.pendingGlNoError = XenoConfig.isGlNoErrorContext();
         this.pendingParticleCulling = XenoConfig.isParticleCulling();
         this.pendingParticleBatching = XenoConfig.isParticleBatching();
+        this.pendingFogOcclusion = XenoConfig.isFogOcclusion();
     }
 
     @Override
@@ -348,6 +350,12 @@ public final class XenoVideoSettingsScreen extends Screen {
                     PerformanceImpact.LOW,
                     () -> this.pendingParticleBatching,
                     val -> this.pendingParticleBatching = val
+            );
+            addDirectToggle(
+                    "fog_occlusion",
+                    PerformanceImpact.MEDIUM,
+                    () -> this.pendingFogOcclusion,
+                    val -> this.pendingFogOcclusion = val
             );
 
         } else if (tabIndex == 3) {
@@ -785,6 +793,9 @@ public final class XenoVideoSettingsScreen extends Screen {
         }
         if (this.pendingParticleBatching != XenoConfig.isParticleBatching()) {
             XenoConfig.setParticleBatching(this.pendingParticleBatching);
+        }
+        if (this.pendingFogOcclusion != XenoConfig.isFogOcclusion()) {
+            XenoConfig.setFogOcclusion(this.pendingFogOcclusion);
         }
 
         for (Map.Entry<OptionInstance<?>, Object> entry : this.pendingChanges.entrySet()) {

@@ -20,7 +20,11 @@
 
 package com.xeno.client.common.memory;
 
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4fc;
 import sun.misc.Unsafe;
+import java.lang.ref.Cleaner;
 import java.lang.reflect.Field;
 import java.nio.ByteOrder;
 
@@ -45,6 +49,7 @@ import java.nio.ByteOrder;
 public final class MemoryAccess {
     @Deprecated(since="0.1.0", forRemoval=true)
     private static final Unsafe UNSAFE;
+    private static final Cleaner NATIVE_CLEANER = Cleaner.create();
     @Deprecated(since="0.1.0", forRemoval=true)
     private static final boolean IS_LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
     @Deprecated(since="0.1.0", forRemoval=true)
@@ -55,6 +60,24 @@ public final class MemoryAccess {
     private static final long FLOAT_ARRAY_BASE_OFFSET;
     @Deprecated(since="0.1.0", forRemoval=true)
     private static final long LONG_ARRAY_BASE_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long VEC3_X_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long VEC3_Y_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long VEC3_Z_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MIN_X_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MIN_Y_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MIN_Z_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MAX_X_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MAX_Y_OFFSET;
+    @Deprecated(since="0.1.0", forRemoval=true)
+    private static final long AABB_MAX_Z_OFFSET;
 
     static {
         try {
@@ -65,6 +88,15 @@ public final class MemoryAccess {
             INT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(int[].class);
             FLOAT_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(float[].class);
             LONG_ARRAY_BASE_OFFSET = UNSAFE.arrayBaseOffset(long[].class);
+            VEC3_X_OFFSET = UNSAFE.objectFieldOffset(Vec3.class.getDeclaredField("x"));
+            VEC3_Y_OFFSET = UNSAFE.objectFieldOffset(Vec3.class.getDeclaredField("y"));
+            VEC3_Z_OFFSET = UNSAFE.objectFieldOffset(Vec3.class.getDeclaredField("z"));
+            AABB_MIN_X_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("minX"));
+            AABB_MIN_Y_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("minY"));
+            AABB_MIN_Z_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("minZ"));
+            AABB_MAX_X_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("maxX"));
+            AABB_MAX_Y_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("maxY"));
+            AABB_MAX_Z_OFFSET = UNSAFE.objectFieldOffset(AABB.class.getDeclaredField("maxZ"));
         } catch (NoSuchFieldException | IllegalAccessException e) {
             throw new RuntimeException("Strange! , Couldn't obtain reference to sun.misc.unsafe ", e);
         }
@@ -188,6 +220,11 @@ public final class MemoryAccess {
     }
 
     @Deprecated(since="0.1.0", forRemoval=true)
+    public static void registerCleanup(Object owner, Runnable action) {
+        NATIVE_CLEANER.register(owner, action);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
     public static void putAddress(long address, long value) {
         UNSAFE.putAddress(address, value);
     }
@@ -231,5 +268,44 @@ public final class MemoryAccess {
     public static long packInts(int first, int second) {
         long packed = ((long) second << 32) | (first & 0xFFFFFFFFL);
         return IS_LITTLE_ENDIAN ? packed : Long.reverseBytes(((long) first << 32) | (second & 0xFFFFFFFFL));
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void setVec3(Vec3 vec, double vx, double vy, double vz) {
+        UNSAFE.putDouble(vec, VEC3_X_OFFSET, vx);
+        UNSAFE.putDouble(vec, VEC3_Y_OFFSET, vy);
+        UNSAFE.putDouble(vec, VEC3_Z_OFFSET, vz);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void setAabb(AABB bb, double ax0, double ay0, double az0, double ax1, double ay1, double az1) {
+        UNSAFE.putDouble(bb, AABB_MIN_X_OFFSET, ax0);
+        UNSAFE.putDouble(bb, AABB_MIN_Y_OFFSET, ay0);
+        UNSAFE.putDouble(bb, AABB_MIN_Z_OFFSET, az0);
+        UNSAFE.putDouble(bb, AABB_MAX_X_OFFSET, ax1);
+        UNSAFE.putDouble(bb, AABB_MAX_Y_OFFSET, ay1);
+        UNSAFE.putDouble(bb, AABB_MAX_Z_OFFSET, az1);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void moveAabb(AABB bb, double dx, double dy, double dz) {
+        UNSAFE.putDouble(bb, AABB_MIN_X_OFFSET, UNSAFE.getDouble(bb, AABB_MIN_X_OFFSET) + dx);
+        UNSAFE.putDouble(bb, AABB_MIN_Y_OFFSET, UNSAFE.getDouble(bb, AABB_MIN_Y_OFFSET) + dy);
+        UNSAFE.putDouble(bb, AABB_MIN_Z_OFFSET, UNSAFE.getDouble(bb, AABB_MIN_Z_OFFSET) + dz);
+        UNSAFE.putDouble(bb, AABB_MAX_X_OFFSET, UNSAFE.getDouble(bb, AABB_MAX_X_OFFSET) + dx);
+        UNSAFE.putDouble(bb, AABB_MAX_Y_OFFSET, UNSAFE.getDouble(bb, AABB_MAX_Y_OFFSET) + dy);
+        UNSAFE.putDouble(bb, AABB_MAX_Z_OFFSET, UNSAFE.getDouble(bb, AABB_MAX_Z_OFFSET) + dz);
+    }
+
+    @Deprecated(since="0.1.0", forRemoval=true)
+    public static void writeMat4f(long addr, Matrix4fc m) {
+        UNSAFE.putLong(null, addr, packFloats(m.m00(), m.m01()));
+        UNSAFE.putLong(null, addr + 8L, packFloats(m.m02(), m.m03()));
+        UNSAFE.putLong(null, addr + 16L, packFloats(m.m10(), m.m11()));
+        UNSAFE.putLong(null, addr + 24L, packFloats(m.m12(), m.m13()));
+        UNSAFE.putLong(null, addr + 32L, packFloats(m.m20(), m.m21()));
+        UNSAFE.putLong(null, addr + 40L, packFloats(m.m22(), m.m23()));
+        UNSAFE.putLong(null, addr + 48L, packFloats(m.m30(), m.m31()));
+        UNSAFE.putLong(null, addr + 56L, packFloats(m.m32(), m.m33()));
     }
 }

@@ -20,8 +20,6 @@
 
 package com.xeno.client.mixin.gui;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.xeno.client.gui.XenoVideoSettingsScreen;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -30,29 +28,33 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(OptionsScreen.class)
-public class OptionsScreenMixin {
+public abstract class OptionsScreenMixin {
+    @Shadow
+    protected abstract Button openScreenButton(Component name, Supplier<Screen> screenSupplier);
 
     @Unique
     private static final Component XENO_VIDEO = Component.translatable("options.video");
 
-    @WrapOperation(
+    @Redirect(
             method = "init",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/gui/screens/options/OptionsScreen;openScreenButton(Lnet/minecraft/network/chat/Component;Ljava/util/function/Supplier;)Lnet/minecraft/client/gui/components/Button;"
             )
     )
-    private Button xeno$replaceVideoSettings(OptionsScreen instance, Component message, Supplier<Screen> screenToScreen, Operation<Button> original) {
+    private Button xeno$replaceVideoSettings(OptionsScreen instance, Component message, Supplier<Screen> screenToScreen) {
         if (XENO_VIDEO.equals(message)) {
             Minecraft mc = Minecraft.getInstance();
             return Button.builder(message, _ -> mc.gui.setScreen(
                     new XenoVideoSettingsScreen((Screen) (Object) this, mc.options)
             )).build();
         }
-        return original.call(instance, message, screenToScreen);
+        return ((OptionsScreenMixin) (Object) instance).openScreenButton(message, screenToScreen);
     }
 }

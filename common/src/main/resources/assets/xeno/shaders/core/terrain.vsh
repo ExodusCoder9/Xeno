@@ -53,7 +53,10 @@ layout(location = 3) out vec2 texCoord0;
 layout(location = 4) out float chunkVisibility;
 
 vec3 unpackPosition(uint packed) {
-    precise vec3 res = vec3(ivec3(packed & 0xFFu, (packed >> 8u) & 0xFFu, (packed >> 16u) & 0xFFu) - 7) / 15.0f;
+    ivec3 q = ivec3(packed & 0xFFu, (packed >> 8u) & 0xFFu, (packed >> 16u) & 0xFFu) - 7;
+    ivec3 whole = q / 15;
+    ivec3 rem = q - whole * 15;
+    precise vec3 res = vec3(whole) + vec3(rem) / 15.0f;
     return res;
 }
 
@@ -95,7 +98,7 @@ VertexData decodeVertex(usamplerBuffer vertexBuffer, ivec2 vertexBufferOffsets, 
         float(((baked.x >> 21u) & 0x7FFu) | ((baked.y >> 21u) << 11u))
     ) * (1.0f / 65536.0f) - 8.0f;
 
-    vec3 position = unpackPosition(packedFace.x) + bakedPos;
+    precise vec3 position = unpackPosition(packedFace.x) + bakedPos;
     #ifdef XENO_EXTENDED_TERRAIN_VERTEX_COLORS
     uint extC = texelFetch(vertexBuffer, bakedQuadBufferIndex + 1).x;
     vec4 extColor = vec4(
@@ -113,6 +116,8 @@ VertexData decodeVertex(usamplerBuffer vertexBuffer, ivec2 vertexBufferOffsets, 
     return VertexData(position, color, UV0, UV2);
 }
 
+invariant gl_Position;
+
 void main() {
 #ifdef XENO_DRAWID_MULTIDRAW
     int drawOffset = (XenoDrawInfo.x + gl_DrawID) * 2;
@@ -124,7 +129,7 @@ void main() {
 #endif
     VertexData vertexData = decodeVertex(TerrainVertexBuffer, BufferStartOffsets, gl_VertexIndex);
 
-    vec3 pos = vertexData.position + (ChunkPosition - CameraBlockPos) + CameraOffset;
+    precise vec3 pos = vertexData.position + (ChunkPosition - CameraBlockPos) + CameraOffset;
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
 
     sphericalVertexDistance = fog_spherical_distance(pos);

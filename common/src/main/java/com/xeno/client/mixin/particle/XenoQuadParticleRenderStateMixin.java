@@ -29,11 +29,9 @@ import net.minecraft.client.renderer.state.level.QuadParticleRenderState;
 import net.minecraft.util.ARGB;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.nio.ByteOrder;
 import java.util.Map;
@@ -47,34 +45,57 @@ public abstract class XenoQuadParticleRenderStateMixin {
     @Final
     private Map<SingleQuadParticle.Layer, ?> particles;
 
-    @Inject(method = "buildLayer", at = @At("HEAD"), cancellable = true)
-    private void xeno$buildLayerBatched(
-        SingleQuadParticle.Layer layer,
-        VertexConsumer bufferBuilder,
-        CallbackInfo ci
-    ) {
-        if (!XenoConfig.isParticleBatching()) {
-            return;
-        }
-        if (!(bufferBuilder instanceof XenoBufferWriter writer) || !writer.xeno$isParticleFormat()) {
-            return;
-        }
+    @Shadow
+    protected abstract void renderRotatedQuad(
+            VertexConsumer builder,
+            float x, float y, float z,
+            float xRot, float yRot, float zRot, float wRot,
+            float scale,
+            float u0, float u1, float v0, float v1,
+            int color, int lightCoords
+    );
 
+    /**
+     * @author ExodusCoder9
+     * @reason buildLayer
+     */
+    @Overwrite
+    public void buildLayer(
+        SingleQuadParticle.Layer layer,
+        VertexConsumer bufferBuilder
+    ) {
         Object rawStorage = this.particles.get(layer);
         if (rawStorage == null) {
-            ci.cancel();
             return;
         }
 
         XenoQuadParticleStorageAccessor storage = (XenoQuadParticleStorageAccessor) rawStorage;
         int count = storage.xeno$getCount();
         if (count <= 0) {
-            ci.cancel();
             return;
         }
 
         float[] floats = storage.xeno$getFloatValues();
         int[] ints = storage.xeno$getIntValues();
+
+        if (!XenoConfig.isParticleBatching()
+                || !(bufferBuilder instanceof XenoBufferWriter writer)
+                || !writer.xeno$isParticleFormat()) {
+            for (int i = 0; i < count; i++) {
+                int fBase = i * 12;
+                int iBase = i * 2;
+                this.renderRotatedQuad(
+                    bufferBuilder,
+                    floats[fBase], floats[fBase + 1], floats[fBase + 2],
+                    floats[fBase + 4], floats[fBase + 5], floats[fBase + 6], floats[fBase + 7],
+                    floats[fBase + 3],
+                    floats[fBase + 8], floats[fBase + 9], floats[fBase + 10], floats[fBase + 11],
+                    ints[iBase], ints[iBase + 1]
+                );
+            }
+            return;
+        }
+
         long ptr = writer.xeno$reserveVertices(count * 4);
 
         for (int i = 0; i < count; i++) {
@@ -126,8 +147,6 @@ public abstract class XenoQuadParticleRenderStateMixin {
 
             ptr += 112L;
         }
-
-        ci.cancel();
     }
 
     @Unique

@@ -52,6 +52,9 @@ public abstract class XenoSectionResultsMixin implements XenoSectionResultsExten
     private int xeno$extendedColorsMask;
 
     @Unique
+    private static final int LAYER_COUNT = ChunkSectionLayer.values().length;
+
+    @Unique
     private boolean xeno$needsTranslucentResort = true;
 
     @Override
@@ -65,7 +68,7 @@ public abstract class XenoSectionResultsMixin implements XenoSectionResultsExten
             return;
         }
         if (this.xeno$facingRanges == null) {
-            this.xeno$facingRanges = new int[ChunkSectionLayer.values().length][];
+            this.xeno$facingRanges = new int[LAYER_COUNT][];
         }
         this.xeno$facingRanges[layer.ordinal()] = ranges;
     }

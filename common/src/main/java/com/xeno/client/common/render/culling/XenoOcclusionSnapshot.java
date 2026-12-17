@@ -67,7 +67,7 @@ public final class XenoOcclusionSnapshot {
     public int[] regularTreeIndices = new int[0];
     public int[] waitingIndices = new int[0];
     public int[] emptyIndices = new int[0];
-    public int[] nearbyExtraIndices = new int[26];
+    public int[] nearbyExtraIndices = new int[27];
 
     public volatile int wideTreeCount = 0;
     public volatile int regularTreeCount = 0;

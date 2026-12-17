@@ -20,29 +20,38 @@
 
 package com.xeno.client.mixin.chunk;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.xeno.client.common.config.XenoConfig;
 import com.xeno.client.common.render.chunk.XenoMeshingCoordinator;
 import com.xeno.client.common.render.chunk.XenoSectionCopyCache;
+import com.xeno.client.common.render.culling.XenoFogState;
 import com.xeno.client.common.render.culling.XenoOcclusionGraphExtension;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
+import com.xeno.client.mixin.debug.XenoGameTestBlockHighlightAccessor;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.SectionOcclusionGraph;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
-import net.minecraft.client.renderer.chunk.RenderSectionRegion;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.debug.GameTestBlockHighlightRenderer;
 import net.minecraft.client.renderer.extract.LevelExtractor;
 import net.minecraft.client.Camera;
+import net.minecraft.gizmos.SimpleGizmoCollector;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.ArrayList;
+import java.util.List;
 
 @Mixin(LevelExtractor.class)
 public abstract class XenoLevelExtractorMixin {
@@ -53,6 +62,12 @@ public abstract class XenoLevelExtractorMixin {
     @Shadow
     @Final
     private LevelRenderer levelRenderer;
+
+    @Unique
+    private @Nullable Frustum xeno$particleFrustum;
+
+    @Unique
+    private @Nullable RenderRegionCache xeno$regionCache;
 
     @Unique
     private boolean xeno$hasFrustumState;
@@ -72,30 +87,39 @@ public abstract class XenoLevelExtractorMixin {
     @Unique
     private float xeno$lastYRot;
 
-    @WrapOperation(
+    @Unique
+    private float xeno$lastFogEnd = -1.0F;
+
+    @Unique
+    private boolean xeno$lastFogOcclusion;
+
+    @Redirect(
         method = "extract",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/SectionOcclusionGraph;consumeFrustumUpdate()Z"
         )
     )
-    private boolean xeno$syncAndRefreshFrustum(
-            SectionOcclusionGraph graph,
-            Operation<Boolean> original
-    ) {
+    private boolean xeno$syncAndRefreshFrustum(SectionOcclusionGraph graph) {
         ((XenoOcclusionGraphExtension) graph).xeno$awaitPendingUpdates();
-        boolean dirty = original.call(graph);
+        boolean dirty = graph.consumeFrustumUpdate();
         Camera camera = this.minecraft.gameRenderer.mainCamera();
+        var fwd = camera.forwardVector();
+        XenoMeshingCoordinator.setCameraForward(fwd.x(), fwd.y(), fwd.z());
         Vec3 pos = camera.position();
         float xRot = camera.xRot();
         float yRot = camera.yRot();
+        float fogEnd = XenoFogState.isFogEnabled() ? XenoFogState.getActiveFogEnd() : Float.POSITIVE_INFINITY;
+        boolean fogOcclusion = XenoConfig.isFogOcclusion();
         if (!dirty && this.xeno$hasFrustumState) {
             double dx = pos.x - this.xeno$lastCamX;
             double dy = pos.y - this.xeno$lastCamY;
             double dz = pos.z - this.xeno$lastCamZ;
-            if (dx * dx + dy * dy + dz * dz >= 2.25
-                    || Math.abs(xRot - this.xeno$lastXRot) >= 0.5F
-                    || Math.abs(yRot - this.xeno$lastYRot) >= 0.5F) {
+            if (dx * dx + dy * dy + dz * dz >= 0.0625
+                    || Math.abs(xRot - this.xeno$lastXRot) >= 0.1F
+                    || Math.abs(yRot - this.xeno$lastYRot) >= 0.1F
+                    || Math.abs(fogEnd - this.xeno$lastFogEnd) >= 4.0F
+                    || fogOcclusion != this.xeno$lastFogOcclusion) {
                 dirty = true;
             }
         } else {
@@ -108,6 +132,8 @@ public abstract class XenoLevelExtractorMixin {
             this.xeno$lastCamZ = pos.z;
             this.xeno$lastXRot = xRot;
             this.xeno$lastYRot = yRot;
+            this.xeno$lastFogEnd = fogEnd;
+            this.xeno$lastFogOcclusion = fogOcclusion;
         }
         return dirty;
     }
@@ -123,38 +149,109 @@ public abstract class XenoLevelExtractorMixin {
         XenoMeshingCoordinator.beginExtractBudget(this.levelRenderer.sectionRenderDispatcher());
     }
 
-    @WrapOperation(
+    @Redirect(
         method = "extract",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/SectionUpdateTracker$SectionDirtyState;isDirty()Z"
         )
     )
-    private boolean xeno$checkDeferredExtractBudget(
-            SectionUpdateTracker.SectionDirtyState dirtyState,
-            Operation<Boolean> original
-    ) {
-        if (!original.call(dirtyState)) {
+    private boolean xeno$checkDeferredExtractBudget(SectionUpdateTracker.SectionDirtyState dirtyState) {
+        if (!dirtyState.isDirty()) {
             return false;
         }
         return XenoMeshingCoordinator.checkExtractBudget(dirtyState.isDirtyFromPlayer());
     }
 
-    @WrapOperation(
+    @Inject(
         method = "extract",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/chunk/RenderRegionCache;createRegion(Lnet/minecraft/client/multiplayer/ClientLevel;J)Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;"
         )
     )
-    private RenderSectionRegion xeno$consumeExtractBudget(
-            RenderRegionCache cache,
-            ClientLevel level,
-            long sectionNode,
-            Operation<RenderSectionRegion> original
-    ) {
+    private void xeno$consumeExtractBudget(DeltaTracker deltaTracker, Camera camera, float worldPartialTicks, CallbackInfo ci) {
         XenoMeshingCoordinator.consumeExtractBudget();
-        return original.call(cache, level, sectionNode);
+    }
+
+    @Unique
+    private static final ArrayList<SimpleGizmoCollector.GizmoInstance> XENO$FILTERED_GIZMOS = new ArrayList<>();
+
+    /**
+     * @author ExodusCoder9
+     * @reason filterGizmos
+     */
+    @Overwrite
+    private static List<SimpleGizmoCollector.GizmoInstance> filterGizmos(
+            List<SimpleGizmoCollector.GizmoInstance> gizmos,
+            boolean includeEntityHitboxes
+    ) {
+        if (includeEntityHitboxes || gizmos.isEmpty()) {
+            return gizmos;
+        }
+        ArrayList<SimpleGizmoCollector.GizmoInstance> out = XENO$FILTERED_GIZMOS;
+        out.clear();
+        for (int i = 0, len = gizmos.size(); i < len; i++) {
+            SimpleGizmoCollector.GizmoInstance gizmo = gizmos.get(i);
+            if (!gizmo.isWithEntityHitboxes()) {
+                out.add(gizmo);
+            }
+        }
+        return out;
+    }
+
+    @Redirect(
+        method = "extract",
+        at = @At(
+            value = "NEW",
+            target = "(Lnet/minecraft/client/renderer/culling/Frustum;)Lnet/minecraft/client/renderer/culling/Frustum;"
+        )
+    )
+    private Frustum xeno$reuseParticleFrustum(Frustum frustum) {
+        if (this.xeno$particleFrustum == null) {
+            this.xeno$particleFrustum = new Frustum(frustum);
+        } else {
+            this.xeno$particleFrustum.set(frustum);
+        }
+        return this.xeno$particleFrustum;
+    }
+
+    @Redirect(
+        method = "extract",
+        at = @At(
+            value = "NEW",
+            target = "()Lnet/minecraft/client/renderer/chunk/RenderRegionCache;"
+        )
+    )
+    private RenderRegionCache xeno$reuseRegionCache() {
+        RenderRegionCache cache = this.xeno$regionCache;
+        if (cache == null) {
+            cache = new RenderRegionCache();
+            this.xeno$regionCache = cache;
+        } else {
+            ((XenoRenderRegionCacheAccessor) cache).xeno$getSectionCopyCache().clear();
+        }
+        return cache;
+    }
+
+    @Redirect(
+        method = "extract",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/debug/GameTestBlockHighlightRenderer;emitGizmos()V"
+        )
+    )
+    private void xeno$emitGameTestGizmosIfNonEmpty(GameTestBlockHighlightRenderer renderer) {
+        if (!((XenoGameTestBlockHighlightAccessor) renderer).xeno$getMarkers().isEmpty()) {
+            renderer.emitGizmos();
+        }
+    }
+
+    @Inject(method = "extract", at = @At("TAIL"))
+    private void xeno$clearRegionCacheTail(CallbackInfo ci) {
+        if (this.xeno$regionCache != null) {
+            ((XenoRenderRegionCacheAccessor) this.xeno$regionCache).xeno$getSectionCopyCache().clear();
+        }
     }
 
     @Inject(method = "setSectionDirty(IIIZ)V", at = @At("HEAD"))

@@ -35,6 +35,7 @@ public final class XenoConfig {
     private static volatile boolean animationCulling = true;
     private static volatile boolean particleCulling = true;
     private static volatile boolean particleBatching = true;
+    private static volatile boolean fogOcclusion = true;
 
     static {
         load();
@@ -80,6 +81,15 @@ public final class XenoConfig {
         save();
     }
 
+    public static boolean isFogOcclusion() {
+        return fogOcclusion;
+    }
+
+    public static void setFogOcclusion(boolean enabled) {
+        fogOcclusion = enabled;
+        save();
+    }
+
     public static void load() {
         if (!Files.exists(CONFIG_PATH)) {
             return;
@@ -91,6 +101,7 @@ public final class XenoConfig {
             animationCulling = Boolean.parseBoolean(props.getProperty("animationCulling", "true"));
             particleCulling = Boolean.parseBoolean(props.getProperty("particleCulling", "true"));
             particleBatching = Boolean.parseBoolean(props.getProperty("particleBatching", "true"));
+            fogOcclusion = Boolean.parseBoolean(props.getProperty("fogOcclusion", "true"));
             XenoSpriteTracker.setAnimationCullingEnabled(animationCulling);
         } catch (IOException ignored) {
         }
@@ -102,6 +113,7 @@ public final class XenoConfig {
         props.setProperty("animationCulling", Boolean.toString(animationCulling));
         props.setProperty("particleCulling", Boolean.toString(particleCulling));
         props.setProperty("particleBatching", Boolean.toString(particleBatching));
+        props.setProperty("fogOcclusion", Boolean.toString(fogOcclusion));
         try {
             Path parent = CONFIG_PATH.getParent();
             if (parent != null) {

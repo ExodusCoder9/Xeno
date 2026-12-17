@@ -24,20 +24,24 @@ import com.xeno.fabric.client.render.frapi.XenoRenderer;
 import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.impl.client.renderer.RendererManager;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(value = RendererManager.class, remap = false)
 public abstract class XenoRendererManagerMixin {
-    @Inject(method = "getRenderer", at = @At("HEAD"), cancellable = true)
-    private static void xeno$getRenderer(CallbackInfoReturnable<Renderer> cir) {
-        cir.setReturnValue(XenoRenderer.INSTANCE);
+    /**
+     * @author ExodusCoder9
+     * @reason getRenderer
+     */
+    @Overwrite
+    public static Renderer getRenderer() {
+        return XenoRenderer.INSTANCE;
     }
 
-    @Inject(method = "registerRenderer", at = @At("HEAD"), cancellable = true)
-    private static void xeno$ignoreRegisterRenderer(Renderer renderer, CallbackInfo ci) {
-        ci.cancel();
+    /**
+     * @author ExodusCoder9
+     * @reason registerRenderer
+     */
+    @Overwrite
+    public static void registerRenderer(Renderer renderer) {
     }
 }

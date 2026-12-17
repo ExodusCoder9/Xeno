@@ -24,7 +24,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.buffers.TransientMemory;
-import com.mojang.renderpearl.api.commands.GpuFence;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.xeno.client.common.memory.MemoryAccess;
@@ -54,7 +53,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 
@@ -79,17 +77,7 @@ public final class XenoDrawPrepState {
     private final ArrayList<GroupScratch> groupPool = new ArrayList<>();
 
     private int sectionCapacity = 4096;
-    private long sectionXyzAddr = MemoryAccess.allocateMemory(4096L * 12L);
-    private long sectionVisAddr = MemoryAccess.allocateMemory(4096L * 4L);
-    private long sectionOffsetsAddr = MemoryAccess.allocateMemory(4096L * 8L);
-
-    private static final int SECTION_RING_SIZE = 3;
-    private static final long MIN_SECTION_BUFFER_BYTES = 128L * 1024L;
-
-    private final @Nullable GpuBuffer[] sectionRingBuffers = new GpuBuffer[SECTION_RING_SIZE];
-    private final @Nullable GpuFence[] sectionRingFences = new GpuFence[SECTION_RING_SIZE];
-    private int sectionRingIndex = 0;
-    private boolean sectionSlotUsedThisFrame = false;
+    private long sectionDataAddr = MemoryAccess.allocateMemory(4096L * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW);
 
     private int batchCapacity = 4096;
     private @Nullable IntBuffer vkMultiDrawView;
@@ -380,23 +368,26 @@ public final class XenoDrawPrepState {
                     }
 
                     int sectionInfoIndex = sectionInfoCount++;
-                    if (sectionInfoCount > this.sectionCapacity) {
-                        int newCap = this.sectionCapacity << 1;
-                        this.sectionCapacity = newCap;
-                        this.sectionVisAddr = MemoryAccess.reallocateMemory(this.sectionVisAddr, (long) newCap * 4L);
-                        this.sectionXyzAddr = MemoryAccess.reallocateMemory(this.sectionXyzAddr, (long) newCap * 12L);
-                        this.sectionOffsetsAddr = MemoryAccess.reallocateMemory(this.sectionOffsetsAddr, (long) newCap * 8L);
+                    if (sectionInfoCount > this.sectionCapacity || this.sectionDataAddr == 0L) {
+                        int newCap = Math.max(this.sectionCapacity, sectionInfoCount);
+                        if (sectionInfoCount > this.sectionCapacity) {
+                            newCap = this.sectionCapacity << 1;
+                            this.sectionCapacity = newCap;
+                        }
+                        this.sectionDataAddr = MemoryAccess.reallocateMemory(
+                            this.sectionDataAddr,
+                            (long) newCap * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW
+                        );
                     }
 
-                    long i12 = (long) sectionInfoIndex * 12L;
-                    long xyzBase = this.sectionXyzAddr + i12;
-                    MemoryAccess.putInt(xyzBase, ox);
-                    MemoryAccess.putInt(xyzBase + 4L, oy);
-                    MemoryAccess.putInt(xyzBase + 8L, oz);
-                    MemoryAccess.putFloat(this.sectionVisAddr + (long) sectionInfoIndex * 4L, sectionVisibility);
-                    long offBase = this.sectionOffsetsAddr + (long) sectionInfoIndex * 8L;
-                    MemoryAccess.putInt(offBase, ext.xeno$getBufferStartOffset(l));
-                    MemoryAccess.putInt(offBase + 4L, ext.xeno$getBakedBufferOffset(l));
+                    long secSrc = this.sectionDataAddr + (long) sectionInfoIndex * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW;
+                    MemoryAccess.putInt(secSrc, ox);
+                    MemoryAccess.putInt(secSrc + 4L, oy);
+                    MemoryAccess.putInt(secSrc + 8L, oz);
+                    MemoryAccess.putFloat(secSrc + 12L, sectionVisibility);
+                    MemoryAccess.putInt(secSrc + 16L, ext.xeno$getBufferStartOffset(l));
+                    MemoryAccess.putInt(secSrc + 20L, ext.xeno$getBakedBufferOffset(l));
+                    MemoryAccess.putLong(secSrc + 24L, 0L);
 
                     int key = ext.xeno$getDrawGroupKey(l);
                     GroupScratch drawGroup = null;
@@ -503,32 +494,31 @@ public final class XenoDrawPrepState {
         this.ensureBatchScratchCapacity(backend, totalDraws);
 
         long sectionBytes = (long) totalDraws * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW;
-        GpuBuffer sectionBuffer = this.acquireSectionBuffer(sectionBytes);
+        TransientMemory transientMemory = RenderSystem.getDevice().createCommandEncoder().transientMemory();
 
-        GpuBufferSlice sectionDataSlice;
+        GpuBufferSlice.MappedView sectionView = transientMemory.allocateGpuMapped(
+            sectionBytes,
+            256L,
+            GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER
+        );
+        ByteBuffer secBuf = sectionView.data();
+        long secDstBase = MemoryAccess.getAddress(secBuf) + secBuf.position();
+        GpuBufferSlice sectionDataSlice = sectionView.slice();
+
         GpuBufferSlice indirectCmdSlice = null;
         long indirectCmdAddr = 0L;
-        GpuBufferSlice.MappedView indirectView = null;
+        if (backend == XenoDrawBackend.VK_INDIRECT) {
+            GpuBufferSlice.MappedView indirectView = transientMemory.allocateGpuMapped(
+                (long) totalDraws * XenoChunkSectionsToRender.VK_INDIRECT_BYTES_PER_DRAW,
+                4L,
+                GpuBuffer.USAGE_INDIRECT_PARAMETERS
+            );
+            ByteBuffer indBuf = indirectView.data();
+            indirectCmdAddr = MemoryAccess.getAddress(indBuf) + indBuf.position();
+            indirectCmdSlice = indirectView.slice();
+        }
 
-        try (GpuBufferSlice.MappedView sectionView = sectionBuffer.map(0L, sectionBytes, false, true)) {
-            ByteBuffer secBuf = sectionView.data();
-            long secDstBase = MemoryAccess.getAddress(secBuf) + secBuf.position();
-
-            if (backend == XenoDrawBackend.VK_INDIRECT) {
-                TransientMemory transientMemory = RenderSystem.getDevice().createCommandEncoder().transientMemory();
-                indirectView = transientMemory.allocateGpuMapped(
-                    (long) totalDraws * XenoChunkSectionsToRender.VK_INDIRECT_BYTES_PER_DRAW,
-                    4L,
-                    GpuBuffer.USAGE_INDIRECT_PARAMETERS
-                );
-                ByteBuffer indBuf = indirectView.data();
-                indirectCmdAddr = MemoryAccess.getAddress(indBuf) + indBuf.position();
-                indirectCmdSlice = indirectView.slice();
-            }
-
-            long xyzSrc = this.sectionXyzAddr;
-            long visSrc = this.sectionVisAddr;
-            long offSrc = this.sectionOffsetsAddr;
+            long sectionDataBase = this.sectionDataAddr;
 
             long vkMultiDrawDst = this.vkMultiDrawAddr;
             long glPtrsDst = this.glPtrsAddr;
@@ -557,27 +547,22 @@ public final class XenoDrawPrepState {
                     renderGroup.set(g.vertexSlice, g.indexSlice, g.indexType, groupBaseDraw, count, g.extendedColors);
                     outList.add(renderGroup);
 
-                    int[] src = g.drawInts;
+                    long srcAddr = g.drawAddr;
                     int indexByteShift = g.indexType == IndexType.INT ? 2 : 1;
 
                     for (int k = 0; k < count; k++) {
                         int d = reverseTranslucent ? (count - 1 - k) : k;
-                        int s4 = d << 2;
-                        int indexCount = src[s4];
-                        int firstIndex = src[s4 + 1];
-                        int baseVertex = src[s4 + 2];
-                        int secIdx = src[s4 + 3];
+                        long s16 = (long) d << 4;
+                        long lo = MemoryAccess.getLong(srcAddr + s16);
+                        long hi = MemoryAccess.getLong(srcAddr + s16 + 8L);
+                        int indexCount = (int) lo;
+                        int firstIndex = (int) (lo >>> 32);
+                        int baseVertex = (int) hi;
+                        int secIdx = (int) (hi >>> 32);
 
                         long secDst = secDstBase + (long) drawCursor * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW;
-                        long s12 = (long) secIdx * 12L;
-                        MemoryAccess.putInt(secDst, MemoryAccess.getInt(xyzSrc + s12));
-                        MemoryAccess.putInt(secDst + 4L, MemoryAccess.getInt(xyzSrc + s12 + 4L));
-                        MemoryAccess.putInt(secDst + 8L, MemoryAccess.getInt(xyzSrc + s12 + 8L));
-                        MemoryAccess.putInt(secDst + 12L, Float.floatToRawIntBits(MemoryAccess.getFloat(visSrc + (long) secIdx * 4L)));
-                        long s8 = (long) secIdx * 8L;
-                        MemoryAccess.putInt(secDst + 16L, MemoryAccess.getInt(offSrc + s8));
-                        MemoryAccess.putInt(secDst + 20L, MemoryAccess.getInt(offSrc + s8 + 4L));
-                        MemoryAccess.putLong(secDst + 24L, 0L);
+                        long secSrc = sectionDataBase + (long) secIdx * XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW;
+                        MemoryAccess.copyMemory(secSrc, secDst, XenoChunkSectionsToRender.SECTION_BYTES_PER_DRAW);
 
                         switch (backend) {
                             case VK_MULTIDRAW -> {
@@ -611,13 +596,6 @@ public final class XenoDrawPrepState {
                 }
             }
 
-            sectionDataSlice = sectionBuffer.slice();
-        } finally {
-            if (indirectView != null) {
-                indirectView.close();
-            }
-        }
-
         return new XenoChunkSectionsToRender(
             terrainUbo,
             maxIndexCount,
@@ -632,75 +610,17 @@ public final class XenoDrawPrepState {
         );
     }
 
-    private static long nextPowerOfTwo(long value) {
-        if (value <= 1L) {
-            return 1L;
-        }
-        return Long.highestOneBit(value - 1L) << 1;
-    }
-
-    private GpuBuffer acquireSectionBuffer(long requiredBytes) {
-        if (this.sectionSlotUsedThisFrame) {
-            this.rotateSectionRing();
-        }
-        int slot = this.sectionRingIndex;
-        GpuFence fence = this.sectionRingFences[slot];
-        if (fence != null) {
-            fence.awaitCompletion(GpuFence.NO_TIMEOUT);
-            fence.close();
-            this.sectionRingFences[slot] = null;
-        }
-        GpuBuffer buf = this.sectionRingBuffers[slot];
-        if (buf == null || buf.isClosed() || buf.size() < requiredBytes) {
-            if (buf != null && !buf.isClosed()) {
-                buf.close();
-            }
-            long allocBytes = nextPowerOfTwo(Math.max(MIN_SECTION_BUFFER_BYTES, requiredBytes));
-            buf = RenderSystem.getDevice().createBuffer(
-                () -> "Xeno ChunkSectionBuffer " + slot,
-                GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_MAP_WRITE,
-                allocBytes
-            );
-            this.sectionRingBuffers[slot] = buf;
-        }
-        this.sectionSlotUsedThisFrame = true;
-        return buf;
-    }
-
-    private void rotateSectionRing() {
-        int slot = this.sectionRingIndex;
-        GpuFence oldFence = this.sectionRingFences[slot];
-        if (oldFence != null) {
-            oldFence.close();
-        }
-        this.sectionRingFences[slot] = RenderSystem.getDevice().createCommandEncoder().createFence();
-        this.sectionRingIndex = (slot + 1) % SECTION_RING_SIZE;
-        this.sectionSlotUsedThisFrame = false;
-    }
-
     public void endFrame() {
-        if (this.sectionSlotUsedThisFrame) {
-            this.rotateSectionRing();
-        }
     }
 
     public void close() {
-        for (int i = 0; i < SECTION_RING_SIZE; i++) {
-            GpuBuffer buf = this.sectionRingBuffers[i];
-            if (buf != null) {
-                if (!buf.isClosed()) {
-                    buf.close();
-                }
-                this.sectionRingBuffers[i] = null;
-            }
-            GpuFence fence = this.sectionRingFences[i];
-            if (fence != null) {
-                fence.close();
-                this.sectionRingFences[i] = null;
-            }
+        if (this.sectionDataAddr != 0L) {
+            MemoryAccess.freeMemory(this.sectionDataAddr);
+            this.sectionDataAddr = 0L;
         }
-        this.sectionRingIndex = 0;
-        this.sectionSlotUsedThisFrame = false;
+        for (int i = 0; i < this.groupPool.size(); i++) {
+            this.groupPool.get(i).free();
+        }
     }
 
     private static final class GroupScratch {
@@ -709,19 +629,33 @@ public final class XenoDrawPrepState {
         @Nullable GpuBufferSlice indexSlice;
         @Nullable IndexType indexType;
         boolean extendedColors;
-        int[] drawInts = new int[512 * 4];
+        long drawAddr = MemoryAccess.allocateMemory(512L << 4);
+        int drawCapacity = 512;
         int drawCount;
 
         void addDraw(int indexCount, int firstIndex, int baseVertex, int sectionInfoIndex) {
-            int idx = this.drawCount++;
-            int base = idx << 2;
-            if (base + 4 > this.drawInts.length) {
-                this.drawInts = Arrays.copyOf(this.drawInts, this.drawInts.length << 1);
+            int idx = this.drawCount;
+            if (idx >= this.drawCapacity) {
+                this.grow();
             }
-            this.drawInts[base] = indexCount;
-            this.drawInts[base + 1] = firstIndex;
-            this.drawInts[base + 2] = baseVertex;
-            this.drawInts[base + 3] = sectionInfoIndex;
+            this.drawCount = idx + 1;
+            long ptr = this.drawAddr + ((long) idx << 4);
+            MemoryAccess.putLong(ptr, ((long) firstIndex << 32) | (indexCount & 0xFFFFFFFFL));
+            MemoryAccess.putLong(ptr + 8L, ((long) sectionInfoIndex << 32) | (baseVertex & 0xFFFFFFFFL));
+        }
+
+        private void grow() {
+            int newCap = this.drawCapacity == 0 ? 512 : (this.drawCapacity << 1);
+            this.drawAddr = MemoryAccess.reallocateMemory(this.drawAddr, (long) newCap << 4);
+            this.drawCapacity = newCap;
+        }
+
+        void free() {
+            if (this.drawAddr != 0L) {
+                MemoryAccess.freeMemory(this.drawAddr);
+                this.drawAddr = 0L;
+                this.drawCapacity = 0;
+            }
         }
     }
 }

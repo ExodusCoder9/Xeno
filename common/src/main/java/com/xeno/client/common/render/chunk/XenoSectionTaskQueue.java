@@ -31,6 +31,7 @@ import org.jspecify.annotations.NonNull;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
+
 public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 	private static final double NEARBY_RECOMPILE_DISTANCE = 625.0;
 	private static final int INDEX_BITS = 20;
@@ -46,6 +47,7 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 	private int cursor;
 	private long cachedCameraSection = Long.MIN_VALUE;
 	private boolean hasPendingImportant;
+	private int pendingBatchCount;
 	private long queuedDurationNs;
 
 	public XenoSectionTaskQueue() {
@@ -105,7 +107,7 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 			return;
 		}
 		this.pending.add(task);
-		if (!task.isRecompile()) {
+		if (!task.isRecompile() && (++this.pendingBatchCount >= 16 || this.cursor >= this.order.length)) {
 			this.hasPendingImportant = true;
 		}
 	}
@@ -149,6 +151,7 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 		this.cursor = 0;
 		this.cachedCameraSection = Long.MIN_VALUE;
 		this.hasPendingImportant = false;
+		this.pendingBatchCount = 0;
 		this.queuedDurationNs = 0L;
 	}
 
@@ -176,6 +179,7 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 			this.cursor = 0;
 			this.cachedCameraSection = cameraSection;
 			this.hasPendingImportant = false;
+			this.pendingBatchCount = 0;
 			this.queuedDurationNs = 0L;
 			return;
 		}
@@ -188,6 +192,9 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 		double camX = cameraPos.x;
 		double camY = cameraPos.y;
 		double camZ = cameraPos.z;
+		double fwdX = XenoMeshingCoordinator.getCameraForwardX();
+		double fwdY = XenoMeshingCoordinator.getCameraForwardY();
+		double fwdZ = XenoMeshingCoordinator.getCameraForwardZ();
 		long durationSum = 0L;
 		for (SectionRenderDispatcher.RenderSection.SectionTask task : this.importantQueue) {
 			durationSum += ((XenoSectionTaskExtension) task).xeno$getEstimatedDurationNs();
@@ -197,12 +204,13 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 			XenoSectionTaskExtension ext = (XenoSectionTaskExtension) task;
 			durationSum += ext.xeno$getEstimatedDurationNs();
 			BlockPos origin = task.getRenderOrigin();
-			double dx = (origin.getX() + 0.5) - camX;
-			double dy = (origin.getY() + 0.5) - camY;
-			double dz = (origin.getZ() + 0.5) - camZ;
+			double dx = (origin.getX() + 8.0) - camX;
+			double dy = (origin.getY() + 8.0) - camY;
+			double dz = (origin.getZ() + 8.0) - camZ;
 			double distSq = dx * dx + dy * dy + dz * dz;
+			double weightedDistSq = (dx * fwdX + dy * fwdY + dz * fwdZ) >= 0.0 ? distSq * 0.25 : distSq;
 			long tier = (ext.xeno$isImportant() ? 0L : (!task.isRecompile() || distSq < NEARBY_RECOMPILE_DISTANCE ? 1L : 2L));
-			long distKey = Math.min(MAX_DIST_KEY, (long) distSq);
+			long distKey = Math.min(MAX_DIST_KEY, (long) weightedDistSq);
 			this.sortKeys[i] = (tier << 60) | (distKey << INDEX_BITS) | (i & INDEX_MASK);
 		}
 		this.queuedDurationNs = durationSum;
@@ -218,6 +226,7 @@ public final class XenoSectionTaskQueue extends SectionTaskDynamicQueue {
 		this.cursor = 0;
 		this.cachedCameraSection = cameraSection;
 		this.hasPendingImportant = false;
+		this.pendingBatchCount = 0;
 		this.staging.clear();
 	}
 

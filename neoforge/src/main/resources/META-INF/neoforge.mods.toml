@@ -33,3 +33,6 @@ type = "required"
 versionRange = "[26.4,)"
 ordering = "NONE"
 side = "BOTH"
+
+["lithium:options"]
+"mixin.client_tick.particle.biome_particles" = false

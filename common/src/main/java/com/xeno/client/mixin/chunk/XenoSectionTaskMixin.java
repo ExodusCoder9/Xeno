@@ -164,6 +164,11 @@ public abstract class XenoSectionTaskMixin implements XenoSectionTaskExtension {
     }
 
     @Override
+    public boolean xeno$isCompleted() {
+        return this.isCompleted;
+    }
+
+    @Override
     public void xeno$markFinished() {
         this.xeno$state.set(2);
         XenoCompileBatch batchToNotify;

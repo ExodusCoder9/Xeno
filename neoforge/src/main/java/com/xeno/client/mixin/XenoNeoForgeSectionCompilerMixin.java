@@ -37,10 +37,8 @@ import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.client.event.AddSectionGeometryEvent;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -53,23 +51,19 @@ public abstract class XenoNeoForgeSectionCompilerMixin {
     @Final
     @Shadow private net.minecraft.client.color.block.BlockColors blockColors;
 
-    @Inject(
-        method = "compile(Lnet/minecraft/core/SectionPos;Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;Lcom/mojang/blaze3d/vertex/VertexSorting;Lnet/minecraft/client/renderer/SectionBufferBuilderPack;Ljava/util/List;)Lnet/minecraft/client/renderer/chunk/SectionCompiler$Results;",
-        at = @At("HEAD"),
-        cancellable = true
-    )
-    private void xeno$compileWithNeoForgeSupport(
+    /**
+     * @author ExodusCoder9
+     * @reason compile
+     */
+    @Overwrite
+    public SectionCompiler.Results compile(
         SectionPos sectionPos,
         RenderSectionRegion region,
         VertexSorting vertexSorting,
         SectionBufferBuilderPack builders,
-        List<AddSectionGeometryEvent.AdditionalSectionRenderer> additionalRenderers,
-        CallbackInfoReturnable<SectionCompiler.Results> cir
+        List<AddSectionGeometryEvent.AdditionalSectionRenderer> additionalRenderers
     ) {
-        if (!((Object) this instanceof XenoSectionCompiler xenoCompiler)) {
-            return;
-        }
-
+        XenoSectionCompiler xenoCompiler = (XenoSectionCompiler) (Object) this;
         SectionCompiler.Results results = xenoCompiler.compile(sectionPos, region, vertexSorting, builders);
 
         if (additionalRenderers != null && !additionalRenderers.isEmpty()) {
@@ -104,6 +98,6 @@ public abstract class XenoNeoForgeSectionCompilerMixin {
             }
         }
 
-        cir.setReturnValue(results);
+        return results;
     }
 }

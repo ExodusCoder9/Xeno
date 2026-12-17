@@ -21,8 +21,7 @@
 package com.xeno.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.xeno.client.common.render.chunk.XenoChunkExecutorService;
 import net.minecraft.TracingExecutor;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -30,6 +29,7 @@ import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(LevelRenderer.class)
 public abstract class XenoChunkExecutorMixin {
@@ -41,7 +41,7 @@ public abstract class XenoChunkExecutorMixin {
         return XenoChunkExecutorService.INSTANCE;
     }
 
-    @WrapOperation(
+    @Redirect(
         method = "compileSections",
         at = @At(
             value = "INVOKE",
@@ -49,7 +49,7 @@ public abstract class XenoChunkExecutorMixin {
         )
     )
     private static void xeno$compileSectionAsync(
-        SectionRenderDispatcher.RenderSection section, RenderSectionRegion region, Operation<Void> original
+        SectionRenderDispatcher.RenderSection section, RenderSectionRegion region
     ) {
         section.compileAsync(region);
     }

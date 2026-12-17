@@ -20,8 +20,6 @@
 
 package com.xeno.client.mixin.render;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.xeno.client.common.render.culling.XenoBranchlessFrustum;
 import com.xeno.client.common.render.culling.XenoFrustumProvider;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -32,6 +30,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(targets = "net.minecraft.client.renderer.Octree$Leaf")
 public abstract class XenoOctreeLeafMixin {
@@ -39,14 +38,14 @@ public abstract class XenoOctreeLeafMixin {
     @Final
     private SectionRenderDispatcher.RenderSection section;
 
-    @WrapOperation(
+    @Redirect(
             method = "visitNodes",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/culling/Frustum;isVisible(Lnet/minecraft/world/phys/AABB;)Z"
             )
     )
-    private boolean xeno$fastSectionCull(Frustum frustum, AABB bb, Operation<Boolean> original) {
+    private boolean xeno$fastSectionCull(Frustum frustum, AABB bb) {
         if (frustum instanceof XenoFrustumProvider provider) {
             XenoBranchlessFrustum bf = provider.xeno$getBranchlessFrustum();
             BlockPos origin = this.section.getRenderOrigin();
@@ -55,6 +54,6 @@ public abstract class XenoOctreeLeafMixin {
             float relCenterZ = (float) (origin.getZ() + 8 - bf.getCamZ());
             return bf.isSectionVisibleRel(relCenterX, relCenterY, relCenterZ);
         }
-        return original.call(frustum, bb);
+        return frustum.isVisible(bb);
     }
 }

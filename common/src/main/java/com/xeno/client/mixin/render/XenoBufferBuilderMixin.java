@@ -33,6 +33,7 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.util.ARGB;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 import org.jspecify.annotations.NonNull;
@@ -59,14 +60,27 @@ public abstract class XenoBufferBuilderMixin implements VertexConsumer {
     @Unique
     private boolean xeno$positionColorTexLightmapFormat;
     @Unique
-    private final Vector3f xeno$scratchNormal = new Vector3f();
+    private static final ThreadLocal<Vector3f> XENO$SCRATCH_NORMAL = ThreadLocal.withInitial(Vector3f::new);
     @Unique
-    private final Vector3f xeno$scratchPos = new Vector3f();
+    private static final ThreadLocal<Vector3f> XENO$SCRATCH_POS = ThreadLocal.withInitial(Vector3f::new);
 
     @Inject(method = "<init>(Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;Lcom/mojang/renderpearl/api/pipeline/PrimitiveTopology;Lcom/mojang/blaze3d/vertex/VertexFormat;)V", at = @At("RETURN"))
     private void onInit(ByteBufferBuilder buffer, PrimitiveTopology primitiveTopology, VertexFormat format, CallbackInfo ci) {
         this.xeno$particleFormat = (format == DefaultVertexFormat.PARTICLE);
         this.xeno$positionColorTexLightmapFormat = (format == DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP);
+    }
+
+    @Override
+    public @NonNull VertexConsumer addVertex(Matrix4fc mat, float x, float y, float z) {
+        Vector3f pos = XENO$SCRATCH_POS.get();
+        mat.transformPosition(x, y, z, pos);
+        return this.addVertex(pos.x(), pos.y(), pos.z());
+    }
+
+    @Override
+    public @NonNull VertexConsumer setNormal(PoseStack.Pose pose, float nx, float ny, float nz) {
+        Vector3f normal = pose.transformNormal(nx, ny, nz, XENO$SCRATCH_NORMAL.get());
+        return this.setNormal(normal.x(), normal.y(), normal.z());
     }
 
     @Override
@@ -76,13 +90,13 @@ public abstract class XenoBufferBuilderMixin implements VertexConsumer {
             return;
         }
 
-        Vector3f normal = pose.transformNormal(quad.direction().getUnitVec3f(), this.xeno$scratchNormal);
+        Vector3f normal = pose.transformNormal(quad.direction().getUnitVec3f(), XENO$SCRATCH_NORMAL.get());
         float nx = normal.x();
         float ny = normal.y();
         float nz = normal.z();
 
         Matrix4f mat = pose.pose();
-        Vector3f pos = this.xeno$scratchPos;
+        Vector3f pos = XENO$SCRATCH_POS.get();
         int emission = quad.materialInfo().lightEmission();
         int overlay = instance.overlayCoords();
 
@@ -103,7 +117,7 @@ public abstract class XenoBufferBuilderMixin implements VertexConsumer {
 
     /**
      * @author ExodusCoder9
-     * @reason Use MemoryAccess to optimize BufferBuilder
+     * @reason addVertex
      */
     @Overwrite
     public void addVertex(

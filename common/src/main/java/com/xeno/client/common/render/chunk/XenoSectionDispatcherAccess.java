@@ -43,4 +43,6 @@ public interface XenoSectionDispatcherAccess {
             @Nullable ByteBuffer indexBuffer,
             boolean priority
     );
+
+    @Nullable XenoSectionUberBuffersExtension xeno$getUberBuffers(ChunkSectionLayer layer);
 }

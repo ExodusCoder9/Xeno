@@ -46,7 +46,11 @@ public final class XenoMeshingCoordinator {
     private static @Nullable XenoCompileBatch pendingLastFrameBatch;
 
     private static long extractBudgetNs;
+    private static int extractFloorRemaining;
     private static boolean lastDirtyFromPlayer;
+    private static volatile float camFwdX;
+    private static volatile float camFwdY;
+    private static volatile float camFwdZ = 1.0F;
 
     private XenoMeshingCoordinator() {
     }
@@ -188,7 +192,26 @@ public final class XenoMeshingCoordinator {
         }
     }
 
+    public static void setCameraForward(float x, float y, float z) {
+        camFwdX = x;
+        camFwdY = y;
+        camFwdZ = z;
+    }
+
+    public static float getCameraForwardX() {
+        return camFwdX;
+    }
+
+    public static float getCameraForwardY() {
+        return camFwdY;
+    }
+
+    public static float getCameraForwardZ() {
+        return camFwdZ;
+    }
+
     public static void beginExtractBudget(@Nullable SectionRenderDispatcher dispatcher) {
+        extractFloorRemaining = 4;
         if (dispatcher == null) {
             extractBudgetNs = Long.MAX_VALUE;
             return;
@@ -213,13 +236,16 @@ public final class XenoMeshingCoordinator {
 
     public static boolean checkExtractBudget(boolean playerChanged) {
         lastDirtyFromPlayer = playerChanged;
-        return playerChanged || extractBudgetNs > 0L;
+        return playerChanged || extractBudgetNs > 0L || extractFloorRemaining > 0;
     }
 
     public static void consumeExtractBudget() {
         if (lastDirtyFromPlayer) {
             lastDirtyFromPlayer = false;
             return;
+        }
+        if (extractFloorRemaining > 0) {
+            extractFloorRemaining--;
         }
         extractBudgetNs = Math.max(0L, extractBudgetNs - XenoBuildTimeEstimator.estimateTaskDuration(false));
     }

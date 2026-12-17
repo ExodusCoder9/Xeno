@@ -8,16 +8,19 @@
 		"ExodusCoder9"
 	],
 	"contact": {
-		"homepage": "https://github.com/ExodusCoder9/Xeno/wiki",
-		"sources": "https://github.com/ExodusCoder9/Xeno",
-		"issues": "https://github.com/ExodusCoder9/Xeno/issues"
+		"homepage": "https://github.com/The-Sterling-Project/Xeno/wiki",
+		"sources": "https://github.com/The-Sterling-Project/Xeno",
+		"issues": "https://github.com/The-Sterling-Project/Xeno/issues"
 	},
 	"license": "GPL-3.0-only WITH The-Linking-Exception",
 	"icon": "assets/xeno/icon.png",
 	"environment": "*",
 	"accessWidener": "xeno.accesswidener",
 	"custom": {
-		"fabric-renderer-api-v1:contains_renderer": true
+		"fabric-renderer-api-v1:contains_renderer": true,
+		"lithium:options": {
+			"mixin.client_tick.particle.biome_particles": false
+		}
 	},
 	"entrypoints": {
 		"main": [

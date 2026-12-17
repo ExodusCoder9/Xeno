@@ -84,27 +84,43 @@ public abstract class XenoFrustumMixin implements XenoFrustumProvider {
         this.xeno$branchlessFrustum.setCameraPos(this.camX, this.camY, this.camZ);
     }
 
-    @Inject(method = "isVisible(Lnet/minecraft/world/phys/AABB;)Z", at = @At("HEAD"), cancellable = true)
-    private void xeno$isVisible(AABB bb, CallbackInfoReturnable<Boolean> cir) {
-        cir.setReturnValue(this.xeno$branchlessFrustum.isVisible(bb));
-    }
-
-    @Inject(method = "pointInFrustum(DDD)Z", at = @At("HEAD"), cancellable = true)
-    private void xeno$pointInFrustum(double x, double y, double z, CallbackInfoReturnable<Boolean> cir) {
-        cir.setReturnValue(this.xeno$branchlessFrustum.pointInFrustum(x, y, z));
+    /**
+     * @author ExodusCoder9
+     * @reason isVisible
+     */
+    @Overwrite
+    public boolean isVisible(AABB bb) {
+        return this.xeno$branchlessFrustum.isVisible(bb);
     }
 
     /**
      * @author ExodusCoder9
-     * @reason Replace JOML cubeInFrustum with our branchless positive/negative vertex evaluation
+     * @reason pointInFrustum
+     */
+    @Overwrite
+    public boolean pointInFrustum(double x, double y, double z) {
+        return this.xeno$branchlessFrustum.pointInFrustum(x, y, z);
+    }
+
+    /**
+     * @author ExodusCoder9
+     * @reason cubeInFrustum
      */
     @Overwrite
     public int cubeInFrustum(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         return this.xeno$branchlessFrustum.cubeInFrustum(minX, minY, minZ, maxX, maxY, maxZ);
     }
 
+    @Shadow
+    protected abstract void calculateFrustum(Matrix4fc modelView, Matrix4f projection);
+
     @Override
     public XenoBranchlessFrustum xeno$getBranchlessFrustum() {
         return this.xeno$branchlessFrustum;
+    }
+
+    @Override
+    public void xeno$recalculate(Matrix4fc modelView, Matrix4f projection) {
+        this.calculateFrustum(modelView, projection);
     }
 }

@@ -21,7 +21,6 @@
 package com.xeno.client.common.render;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.xeno.api.XenoRenderHooks;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
@@ -207,23 +206,7 @@ public final class XenoRenderPipelines {
                 + (key.oitStage() != null ? "_" + key.oitStage().name().toLowerCase(Locale.ROOT) : "");
         builder.withLocation(Identifier.fromNamespaceAndPath("xeno", name));
 
-        XenoRenderHooks.applyPipelineCustomizers(new XenoRenderHooks.TerrainPipelineContext(
-                key.layer(),
-                key.wireframe(),
-                key.improvedFog(),
-                key.cloudsInFog(),
-                key.multiDraw(),
-                key.drawIdMultiDraw(),
-                key.oitStage(),
-                key.checkWaterMask(),
-                builder
-        ));
-
         return builder.build();
-    }
-
-    public static void invalidateCache() {
-        DYNAMIC_PIPELINES.clear();
     }
 
     private XenoRenderPipelines() {

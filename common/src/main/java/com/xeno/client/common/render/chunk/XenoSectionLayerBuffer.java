@@ -79,6 +79,7 @@ public final class XenoSectionLayerBuffer {
     private final FluidQuadTable fluidQuadCache = new FluidQuadTable();
 
     private long bakedPtr;
+    private final CleanupState cleanupState;
     private int bakedCapBytes;
     private int bakedCount;
     private int faceCount;
@@ -103,6 +104,8 @@ public final class XenoSectionLayerBuffer {
         this.buffer = buffer;
         this.layer = layer;
         this.bucketed = layer != null && !layer.translucent();
+        this.cleanupState = new CleanupState(this.bucketPtr);
+        MemoryAccess.registerCleanup(this, this.cleanupState);
     }
 
     public void reset(ByteBufferBuilder buffer) {
@@ -237,6 +240,7 @@ public final class XenoSectionLayerBuffer {
             }
             MemoryAccess.freeMemory(oldPtr);
             this.bakedPtr = newPtr;
+            this.cleanupState.bakedPtr = newPtr;
             this.bakedCapBytes = newCap;
         }
     }
@@ -255,6 +259,7 @@ public final class XenoSectionLayerBuffer {
             if (this.bakedPtr == 0L) {
                 throw new OutOfMemoryError("Failed to allocate XenoSectionLayerBuffer baked cache");
             }
+            this.cleanupState.bakedPtr = this.bakedPtr;
             this.bakedCapBytes = newCap;
         }
         return this.bakedPtr + (long) idx * faceSize;
@@ -297,12 +302,10 @@ public final class XenoSectionLayerBuffer {
         int qx = quantizePos21(x);
         int qy = quantizePos21(y);
         int qz = quantizePos21(z);
-        MemoryAccess.putInt(dst, qx | ((qz & 0x7FF) << 21));
-        MemoryAccess.putInt(dst + 4L, qy | ((qz >>> 11) << 21));
+        MemoryAccess.putLong(dst, MemoryAccess.packInts(qx | ((qz & 0x7FF) << 21), qy | ((qz >>> 11) << 21)));
         MemoryAccess.putLong(dst + 8L, packedUv);
         if (extended) {
-            MemoryAccess.putInt(dst + 16L, abgrColor);
-            MemoryAccess.putInt(dst + 20L, 0);
+            MemoryAccess.putLong(dst + 16L, MemoryAccess.packInts(abgrColor, 0));
             MemoryAccess.putLong(dst + 24L, 0L);
         }
     }
@@ -347,12 +350,18 @@ public final class XenoSectionLayerBuffer {
                 ix2, iy2, iz2, iu2, iv2,
                 ix3, iy3, iz3, iu3, iv3
         );
-        int cornerSize = this.extendedVertexColors ? EXTENDED_BAKED_CORNER_SIZE : BAKED_CORNER_SIZE;
-
-        writeRawBakedCorner(dst, x0, y0, z0, u0, v0, this.extendedVertexColors, 0xFFFFFFFF);
-        writeRawBakedCorner(dst + cornerSize, x1, y1, z1, u1, v1, this.extendedVertexColors, 0xFFFFFFFF);
-        writeRawBakedCorner(dst + cornerSize * 2L, x2, y2, z2, u2, v2, this.extendedVertexColors, 0xFFFFFFFF);
-        writeRawBakedCorner(dst + cornerSize * 3L, x3, y3, z3, u3, v3, this.extendedVertexColors, 0xFFFFFFFF);
+        boolean extended = this.extendedVertexColors;
+        if (extended) {
+            writeRawBakedCorner(dst, x0, y0, z0, u0, v0, true, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + EXTENDED_BAKED_CORNER_SIZE, x1, y1, z1, u1, v1, true, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + EXTENDED_BAKED_CORNER_SIZE * 2L, x2, y2, z2, u2, v2, true, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + EXTENDED_BAKED_CORNER_SIZE * 3L, x3, y3, z3, u3, v3, true, 0xFFFFFFFF);
+        } else {
+            writeRawBakedCorner(dst, x0, y0, z0, u0, v0, false, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + BAKED_CORNER_SIZE, x1, y1, z1, u1, v1, false, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + BAKED_CORNER_SIZE * 2L, x2, y2, z2, u2, v2, false, 0xFFFFFFFF);
+            writeRawBakedCorner(dst + BAKED_CORNER_SIZE * 3L, x3, y3, z3, u3, v3, false, 0xFFFFFFFF);
+        }
         return idx;
     }
 
@@ -776,6 +785,30 @@ public final class XenoSectionLayerBuffer {
         h = 31 * h + iu3;
         h = 31 * h + iv3;
         return h ^ (h >>> 16);
+    }
+
+    private static final class CleanupState implements Runnable {
+        private final long[] bucketPtrs;
+        volatile long bakedPtr;
+
+        CleanupState(long[] bucketPtrs) {
+            this.bucketPtrs = bucketPtrs;
+        }
+
+        @Override
+        public void run() {
+            for (int i = 0; i < this.bucketPtrs.length; i++) {
+                long ptr = this.bucketPtrs[i];
+                if (ptr != 0L) {
+                    MemoryAccess.freeMemory(ptr);
+                    this.bucketPtrs[i] = 0L;
+                }
+            }
+            if (this.bakedPtr != 0L) {
+                MemoryAccess.freeMemory(this.bakedPtr);
+                this.bakedPtr = 0L;
+            }
+        }
     }
 
     private static final class QuadIdentityTable {

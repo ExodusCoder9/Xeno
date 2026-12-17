@@ -26,33 +26,45 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.oit.OitStage;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.Overwrite;
 
 @Mixin(ChunkSectionLayer.class)
 public abstract class XenoChunkSectionLayerMixin {
-    @Inject(method = "vertexBufferFaceSize", at = @At("HEAD"), cancellable = true)
-    private void xeno$overrideVertexFaceSize(CallbackInfoReturnable<Integer> cir) {
-        cir.setReturnValue(16);
+
+    /**
+     * @author ExodusCoder9
+     * @reason vertexBufferFaceSize
+     */
+    @Overwrite
+    public int vertexBufferFaceSize() {
+        return 16;
     }
 
-    @Inject(method = "vertexBufferBakedFaceSize", at = @At("HEAD"), cancellable = true)
-    private void xeno$overrideVertexBakedFaceSize(CallbackInfoReturnable<Integer> cir) {
-        cir.setReturnValue(64);
+
+    /**
+     * @author ExodusCoder9
+     * @reason  vertexBufferBakedFaceSize
+     */
+    @Overwrite
+    public int vertexBufferBakedFaceSize() {
+        return 64;
     }
 
-    @Inject(method = "pipeline(ZZZZLnet/minecraft/client/renderer/oit/OitStage;Z)Lcom/mojang/blaze3d/pipeline/RenderPipeline;", at = @At("HEAD"), cancellable = true)
-    private void xeno$overridePipeline(
+
+    /**
+     * @author ExodusCoder9
+     * @reason Pipeline
+     */
+    @Overwrite
+    public RenderPipeline pipeline(
             boolean multiDraw,
             boolean improvedFog,
             boolean cloudsInFog,
             boolean wireframe,
             @Nullable OitStage oitStage,
-            boolean hasWaterMask,
-            CallbackInfoReturnable<RenderPipeline> cir
+            boolean hasWaterMask
     ) {
         ChunkSectionLayer layer = (ChunkSectionLayer) (Object) this;
-        cir.setReturnValue(XenoRenderPipelines.getPipeline(layer, wireframe, improvedFog, cloudsInFog, multiDraw, oitStage, hasWaterMask));
+        return XenoRenderPipelines.getPipeline(layer, wireframe, improvedFog, cloudsInFog, multiDraw, oitStage, hasWaterMask);
     }
 }

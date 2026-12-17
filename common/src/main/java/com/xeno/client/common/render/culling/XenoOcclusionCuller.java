@@ -20,14 +20,18 @@
 
 package com.xeno.client.common.render.culling;
 
+import com.xeno.client.common.config.XenoConfig;
+import com.xeno.client.common.memory.XenoOffHeapLongList;
+import com.xeno.client.common.memory.XenoOffHeapLongSet;
 import com.xeno.client.common.render.texture.XenoCompiledSectionMeshExtension;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.RotatingSectionStorage;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionMesh;
@@ -35,6 +39,7 @@ import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -72,9 +77,9 @@ public final class XenoOcclusionCuller {
     private final XenoOcclusionSnapshot snapshotB = new XenoOcclusionSnapshot();
     private final XenoOcclusionSnapshot workerScratch = new XenoOcclusionSnapshot();
 
-    private final LongOpenHashSet workerLoadedChunks = new LongOpenHashSet();
-    private final LongOpenHashSet workerEmptySections = new LongOpenHashSet();
-    private final LongArrayList workerNonEmptySeeds = new LongArrayList();
+    private final XenoOffHeapLongSet workerLoadedChunks = new XenoOffHeapLongSet(256);
+    private final XenoOffHeapLongSet workerEmptySections = new XenoOffHeapLongSet(1024);
+    private final XenoOffHeapLongList workerNonEmptySeeds = new XenoOffHeapLongList(128);
     private int bfsToken = 1;
 
     private final Object workerLock = new Object();
@@ -85,11 +90,12 @@ public final class XenoOcclusionCuller {
     private volatile @Nullable PartialUpdateRequest pendingPartialRequest;
 
     private final ConcurrentLinkedQueue<SectionRenderDispatcher.RenderSection> pendingPropagations = new ConcurrentLinkedQueue<>();
+    private final ObjectArrayList<SectionRenderDispatcher.RenderSection> workerDrainList = new ObjectArrayList<>(64);
     private final LongOpenHashSet pendingLoadedExpected = new LongOpenHashSet();
-    private final LongArrayList deltaAddedLoaded = new LongArrayList();
-    private final LongArrayList deltaRemovedLoaded = new LongArrayList();
-    private final LongArrayList deltaAddedEmpty = new LongArrayList();
-    private final LongArrayList deltaRemovedEmpty = new LongArrayList();
+    private final XenoOffHeapLongList deltaAddedLoaded = new XenoOffHeapLongList(64);
+    private final XenoOffHeapLongList deltaRemovedLoaded = new XenoOffHeapLongList(64);
+    private final XenoOffHeapLongList deltaAddedEmpty = new XenoOffHeapLongList(128);
+    private final XenoOffHeapLongList deltaRemovedEmpty = new XenoOffHeapLongList(128);
     private volatile boolean resetWorkerSets = false;
 
     private final float[] frustumPlanes = new float[25];
@@ -170,6 +176,24 @@ public final class XenoOcclusionCuller {
             synchronized (this.deltaAddedLoaded) {
                 this.deltaAddedLoaded.clear();
                 this.deltaRemovedLoaded.clear();
+                if (viewArea != null) {
+                    ClientLevel level = Minecraft.getInstance().level;
+                    if (level != null) {
+                        SectionPos center = viewArea.getCameraSectionPos();
+                        int cx = center.x();
+                        int cz = center.z();
+                        int vd = viewArea.getViewDistance();
+                        for (int dx = -vd; dx <= vd; dx++) {
+                            for (int dz = -vd; dz <= vd; dz++) {
+                                int x = cx + dx;
+                                int z = cz + dz;
+                                if (level.getChunk(x, z, ChunkStatus.FULL, false) != null) {
+                                    this.deltaAddedLoaded.add(ChunkPos.pack(x, z));
+                                }
+                            }
+                        }
+                    }
+                }
             }
             synchronized (this.deltaAddedEmpty) {
                 this.deltaAddedEmpty.clear();
@@ -317,17 +341,12 @@ public final class XenoOcclusionCuller {
         }
     }
 
-    private SectionRenderDispatcher.RenderSection[] drainPropagations() {
-        int approx = this.pendingPropagations.size();
-        if (approx == 0) {
-            return new SectionRenderDispatcher.RenderSection[0];
-        }
-        ObjectArrayList<SectionRenderDispatcher.RenderSection> list = new ObjectArrayList<>(approx);
+    private void drainPropagations() {
+        this.workerDrainList.clear();
         SectionRenderDispatcher.RenderSection sec;
         while ((sec = this.pendingPropagations.poll()) != null) {
-            list.add(sec);
+            this.workerDrainList.add(sec);
         }
-        return list.toArray(new SectionRenderDispatcher.RenderSection[0]);
     }
 
     private @Nullable XenoOcclusionSnapshot awaitInitialSnapshot() {
@@ -411,6 +430,14 @@ public final class XenoOcclusionCuller {
         final float ryCol = (float) ((snap.minSectionY + snap.maxSectionY + 1) * 8.0 - camY);
         final float extraY = (gridY - 1) * 8.0f + 0.05f;
         final float negExtraY = -extraY;
+
+        final boolean useFogCull = XenoConfig.isFogOcclusion()
+                && XenoFogState.isFogEnabled()
+                && Float.isFinite(XenoFogState.getActiveFogEnd())
+                && XenoFogState.getActiveFogEnd() < (snap.viewDistance + 1) * 16.0F;
+        final double fogLimit = useFogCull ? Math.max(0.0, XenoFogState.getActiveFogEnd()) + 16.0 : 0.0;
+        final double fogLimitSq = fogLimit * fogLimit;
+        final boolean fogSpherical = useFogCull && XenoFogState.isActiveFogSpherical();
 
         if (visibleSections instanceof ObjectArrayList<?> list) {
             list.ensureCapacity(visibleSections.size() + treeCount);
@@ -542,6 +569,19 @@ public final class XenoOcclusionCuller {
                 }
             }
 
+            if (inFrustum && useFogCull) {
+                double fdx = nearestToZero(bx - camX, bx + 16.0 - camX);
+                double fdz = nearestToZero(bz - camZ, bz + 16.0 - camZ);
+                double fDistSq = fdx * fdx + fdz * fdz;
+                if (fogSpherical) {
+                    double fdy = nearestToZero(by - camY, by + 16.0 - camY);
+                    fDistSq += fdy * fdy;
+                }
+                if (fDistSq > fogLimitSq) {
+                    inFrustum = false;
+                }
+            }
+
             if (inFrustum) {
                 visibleSections.add(sec);
                 if (nearbyCX > (bx - nearbyMargin) && nearbyCX < (bx + 16 + nearbyMargin)
@@ -563,10 +603,18 @@ public final class XenoOcclusionCuller {
             if (sec == null) {
                 continue;
             }
-            int cBase = idx * 3;
-            double bx = (secCoords[cBase] << 4) + 8.0 - camX;
-            double by = (secCoords[cBase + 1] << 4) + 8.0 - camY;
-            double bz = (secCoords[cBase + 2] << 4) + 8.0 - camZ;
+            long liveNode = sec.getSectionNode();
+            double bx, by, bz;
+            if (liveNode != secNodes[idx]) {
+                bx = SectionPos.sectionToBlockCoord(SectionPos.x(liveNode)) + 8.0 - camX;
+                by = SectionPos.sectionToBlockCoord(SectionPos.y(liveNode)) + 8.0 - camY;
+                bz = SectionPos.sectionToBlockCoord(SectionPos.z(liveNode)) + 8.0 - camZ;
+            } else {
+                int cBase = idx * 3;
+                bx = (secCoords[cBase] << 4) + 8.0 - camX;
+                by = (secCoords[cBase + 1] << 4) + 8.0 - camY;
+                bz = (secCoords[cBase + 2] << 4) + 8.0 - camZ;
+            }
             if (frustum.cubeInFrustumRel((float) bx, (float) by, (float) bz, 10.125F) != XenoBranchlessFrustum.OUTSIDE) {
                 visibleSections.add(sec);
                 nearbyVisibleSections.add(sec);
@@ -601,10 +649,14 @@ public final class XenoOcclusionCuller {
                 }
             }
 
-            if (fullReq != null) {
-                executeFullUpdate(fullReq);
-            } else if (partialReq != null) {
-                executePartialUpdate(partialReq);
+            try {
+                if (fullReq != null) {
+                    executeFullUpdate(fullReq);
+                } else if (partialReq != null) {
+                    executePartialUpdate(partialReq);
+                }
+            } catch (Throwable t) {
+                t.printStackTrace();
             }
         }
     }
@@ -819,8 +871,10 @@ public final class XenoOcclusionCuller {
             this.workerNonEmptySeeds.clear();
         }
 
-        SectionRenderDispatcher.RenderSection[] propagated = drainPropagations();
-        for (SectionRenderDispatcher.RenderSection polled : propagated) {
+        this.drainPropagations();
+        ObjectArrayList<SectionRenderDispatcher.RenderSection> propagated = this.workerDrainList;
+        for (int i = 0, len = propagated.size(); i < len; i++) {
+            SectionRenderDispatcher.RenderSection polled = propagated.get(i);
             int idx = polled.index;
             if (idx >= 0 && idx < work.totalSections && work.sectionsByIndex[idx] == polled) {
                 if (seedCount < maxSeeds) {
@@ -832,6 +886,7 @@ public final class XenoOcclusionCuller {
         if (seedCount > 0) {
             int prevWideCount = work.wideTreeCount;
             int prevRegCount = work.regularTreeCount;
+            int prevExtraCount = work.nearbyExtraCount;
             BlockPos camBlockPos = BlockPos.containing(req.camX, req.camY, req.camZ);
             int camSX = SectionPos.blockToSectionCoord(camBlockPos.getX());
             int camSY = SectionPos.blockToSectionCoord(camBlockPos.getY());
@@ -849,6 +904,9 @@ public final class XenoOcclusionCuller {
                     token
             );
             if (!completed || req.generation != this.fullGeneration.get()) {
+                for (int i = 0, len = propagated.size(); i < len; i++) {
+                    this.pendingPropagations.offer(propagated.get(i));
+                }
                 return;
             }
 
@@ -859,7 +917,9 @@ public final class XenoOcclusionCuller {
             target.copyPublishedFrom(work);
             this.activeSnapshot.set(target);
 
-            if (target.wideTreeCount != prevWideCount || target.regularTreeCount != prevRegCount) {
+            if (target.wideTreeCount != prevWideCount
+                    || target.regularTreeCount != prevRegCount
+                    || target.nearbyExtraCount != prevExtraCount) {
                 this.needsFrustumUpdate.set(true);
             }
             synchronized (this.publishSignal) {
@@ -1031,26 +1091,12 @@ public final class XenoOcclusionCuller {
 
             long wideVis = 0L;
             long regVis = 0L;
-            int wideAngleBlock = 0;
-            int regAngleBlock = 0;
 
             if (smartCull) {
                 wideVis = joinVisibilityData(visMasks, sx, sy, sz, camSX, camSY, camSZ, 2);
                 if (hasRegIncoming) {
                     regVis = joinVisibilityData(visMasks, sx, sy, sz, camSX, camSY, camSZ, 1);
                 }
-
-                int rx16 = Math.abs(camSX - sx) << 4;
-                int ry16 = Math.abs(camSY - sy) << 4;
-                int rz16 = Math.abs(camSZ - sz) << 4;
-
-                if (rx16 > ry16 + 48 || rz16 > ry16 + 48) wideAngleBlock |= (1 << DIR_DOWN) | (1 << DIR_UP);
-                if (rx16 > rz16 + 48 || ry16 > rz16 + 48) wideAngleBlock |= (1 << DIR_NORTH) | (1 << DIR_SOUTH);
-                if (ry16 > rx16 + 48 || rz16 > rx16 + 48) wideAngleBlock |= (1 << DIR_WEST) | (1 << DIR_EAST);
-
-                if (rx16 > ry16 + 16 || rz16 > ry16 + 16) regAngleBlock |= (1 << DIR_DOWN) | (1 << DIR_UP);
-                if (rx16 > rz16 + 16 || ry16 > rz16 + 16) regAngleBlock |= (1 << DIR_NORTH) | (1 << DIR_SOUTH);
-                if (ry16 > rx16 + 16 || rz16 > rx16 + 16) regAngleBlock |= (1 << DIR_WEST) | (1 << DIR_EAST);
             }
 
             int currMX = floorMod(sx, gridXZ);
@@ -1068,9 +1114,6 @@ public final class XenoOcclusionCuller {
                 if (smartCull) {
                     if (curWideSrc != 0) {
                         int row = (int) ((wideVis >>> (outDir * 6)) & 0x3FL);
-                        if ((wideAngleBlock & outBit) != 0) {
-                            row &= ~(1 << (outDir ^ 1));
-                        }
                         if ((row & curWideSrc) == 0) {
                             wideAllowed = false;
                         }
@@ -1080,9 +1123,6 @@ public final class XenoOcclusionCuller {
                     }
                     if (regAllowed && curRegSrc != 0) {
                         int row = (int) ((regVis >>> (outDir * 6)) & 0x3FL);
-                        if ((regAngleBlock & outBit) != 0) {
-                            row &= ~(1 << (outDir ^ 1));
-                        }
                         if ((row & curRegSrc) == 0) {
                             regAllowed = false;
                         }
@@ -1129,14 +1169,11 @@ public final class XenoOcclusionCuller {
 
                 if (visitToken[nbrIdx] != token) {
                     double ox = (nx << 4) - camX;
-                    double oy = (ny << 4) - camY;
                     double oz = (nz << 4) - camZ;
                     double cdx = nearestToZero(ox - 1.0, ox + 17.0);
-                    double cdy = nearestToZero(oy - 1.0, oy + 17.0);
                     double cdz = nearestToZero(oz - 1.0, oz + 17.0);
                     double xzSq = cdx * cdx + cdz * cdz;
-                    double absY = Math.abs(cdy);
-                    if (xzSq >= searchDistSq || absY >= searchDist) {
+                    if (xzSq >= searchDistSq) {
                         continue;
                     }
                     if (qSize >= qCap) {
@@ -1185,44 +1222,45 @@ public final class XenoOcclusionCuller {
             }
         }
 
-        if (isFullReset && camInBounds) {
-            int extraCount = 0;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dy == 0 && dz == 0) {
+        int extraCount = 0;
+        int baseSY = Math.max(minSY, Math.min(maxSY, camSY));
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (camInBounds && dx == 0 && dy == 0 && dz == 0) {
+                        continue;
+                    }
+                    int nx = camSX + dx;
+                    int ny = baseSY + dy;
+                    int nz = camSZ + dz;
+                    if (isOutsideBounds(nx, ny, nz, storageCX, storageCZ, radius, minSY, maxSY)) {
+                        continue;
+                    }
+                    int nIdx = getSectionIndex(nx, ny, nz, minSY, gridY, gridXZ);
+                    if (visitToken[nIdx] != token || inRegularTree[nIdx] == 0) {
+                        SectionRenderDispatcher.RenderSection nSec = byIdx[nIdx];
+                        if (nSec == null) {
                             continue;
                         }
-                        int nx = camSX + dx;
-                        int ny = camSY + dy;
-                        int nz = camSZ + dz;
-                        if (isOutsideBounds(nx, ny, nz, storageCX, storageCZ, radius, minSY, maxSY)) {
-                            continue;
-                        }
-                        int nIdx = getSectionIndex(nx, ny, nz, minSY, gridY, gridXZ);
-                        if (visitToken[nIdx] != token) {
-                            SectionRenderDispatcher.RenderSection nSec = byIdx[nIdx];
-                            if (nSec == null) {
-                                continue;
-                            }
-                            long nNode = nSec.getSectionNode();
-                            if (this.workerLoadedChunks.contains(ChunkPos.fromSectionNode(nNode))
-                                    && !this.workerEmptySections.contains(nNode)) {
-                                int ncBase = nIdx * 3;
-                                secNodes[nIdx] = nNode;
-                                secCoords[ncBase] = nx;
-                                secCoords[ncBase + 1] = ny;
-                                secCoords[ncBase + 2] = nz;
-                                secFlags[nIdx] = 1;
-                                snap.markWideVisible(nIdx);
+                        long nNode = nSec.getSectionNode();
+                        if (this.workerLoadedChunks.contains(ChunkPos.fromSectionNode(nNode))
+                                && !this.workerEmptySections.contains(nNode)) {
+                            int ncBase = nIdx * 3;
+                            secNodes[nIdx] = nNode;
+                            secCoords[ncBase] = nx;
+                            secCoords[ncBase + 1] = ny;
+                            secCoords[ncBase + 2] = nz;
+                            secFlags[nIdx] = 1;
+                            snap.markWideVisible(nIdx);
+                            if (extraCount < snap.nearbyExtraIndices.length) {
                                 snap.nearbyExtraIndices[extraCount++] = nIdx;
                             }
                         }
                     }
                 }
             }
-            snap.nearbyExtraCount = extraCount;
         }
+        snap.nearbyExtraCount = extraCount;
 
         snap.wideTreeCount = wideTreeCount;
         snap.regularTreeCount = regularTreeCount;
@@ -1381,7 +1419,9 @@ public final class XenoOcclusionCuller {
                 list = new IntArrayList(4);
                 snap.waitingByChunk.put(chunkLong, list);
             }
-            list.add(idx);
+            if (!list.contains(idx)) {
+                list.add(idx);
+            }
         }
         snap.publishedWaitingChunks = snap.waitingByChunk.isEmpty()
                 ? LongSets.EMPTY_SET

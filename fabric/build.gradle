@@ -87,6 +87,14 @@ loom {
 			sourceSet sourceSets.client
 		}
 	}
+
+	runs {
+		client {
+			vmArgs "-XX:+UnlockDiagnosticVMOptions",
+					"-XX:+DebugNonSafepoints",
+					"-XX:StartFlightRecording=delay=120s,duration=60s,settings=profile,filename=${file('run/xeno-profile.jfr').absolutePath}"
+		}
+	}
 }
 
 sourceSets.client {

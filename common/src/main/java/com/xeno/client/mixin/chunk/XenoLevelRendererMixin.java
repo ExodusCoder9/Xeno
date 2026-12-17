@@ -20,8 +20,7 @@
 
 package com.xeno.client.mixin.chunk;
 
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.xeno.client.common.render.XenoDrawableGizmoPrimitivesExtension;
 import com.xeno.client.common.render.chunk.XenoMeshingCoordinator;
 import com.xeno.client.common.render.chunk.XenoSectionCompiler;
 import com.xeno.client.common.render.texture.XenoCompiledSectionMeshExtension;
@@ -36,18 +35,22 @@ import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.chunk.TranslucencyPointOfView;
+import net.minecraft.client.renderer.gizmos.DrawableGizmoPrimitives;
 import net.minecraft.client.renderer.state.OptionsRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.SectionUpdateRenderState;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelRenderer.class)
@@ -71,6 +74,12 @@ public abstract class XenoLevelRendererMixin {
     @Shadow
     private @Nullable SectionRenderDispatcher sectionRenderDispatcher;
 
+    @Shadow
+    private BlockPos lastTranslucentSortBlockPos;
+
+    @Shadow
+    private int translucencyResortIterationIndex;
+
     @Unique
     private double xeno$lastResortCamX = Double.NaN;
 
@@ -86,14 +95,22 @@ public abstract class XenoLevelRendererMixin {
     @Unique
     private int xeno$lastResortNearCount = -1;
 
-    @WrapOperation(
+    @Unique
+    private @Nullable DrawableGizmoPrimitives xeno$standardGizmos;
+
+    @Unique
+    private @Nullable DrawableGizmoPrimitives xeno$alwaysOnTopGizmos;
+
+    @Redirect(
         method = "invalidateCompiledGeometry",
-        at = @At(value = "NEW", target = "Lnet/minecraft/client/renderer/chunk/SectionCompiler;")
+        at = @At(
+            value = "NEW",
+            target = "(ZZLnet/minecraft/client/renderer/block/BlockStateModelSet;Lnet/minecraft/client/renderer/block/FluidStateModelSet;Lnet/minecraft/client/color/block/BlockColors;)Lnet/minecraft/client/renderer/chunk/SectionCompiler;"
+        )
     )
     private static SectionCompiler xeno$useXenoCompiler(
         boolean ambientOcclusion, boolean cutoutLeaves,
-        BlockStateModelSet blockModelSet, FluidStateModelSet fluidModelSet, BlockColors blockColors,
-        Operation<SectionCompiler> original
+        BlockStateModelSet blockModelSet, FluidStateModelSet fluidModelSet, BlockColors blockColors
     ) {
         return new XenoSectionCompiler(ambientOcclusion, cutoutLeaves, blockModelSet, fluidModelSet, blockColors);
     }
@@ -105,10 +122,9 @@ public abstract class XenoLevelRendererMixin {
         this.xeno$lastResortNearCount = -1;
     }
 
-    @Inject(method = "scheduleTranslucentSectionResort", at = @At("HEAD"), cancellable = true)
-    private void xeno$throttleTranslucentResort(Vec3 cameraPos, CallbackInfo ci) {
+    @Overwrite
+    private void scheduleTranslucentSectionResort(Vec3 cameraPos) {
         if (this.gameRenderer.useImprovedTransparency() || this.visibleSections.isEmpty()) {
-            ci.cancel();
             return;
         }
         int visCount = this.visibleSections.size();
@@ -120,7 +136,6 @@ public abstract class XenoLevelRendererMixin {
             double dy = cameraPos.y - this.xeno$lastResortCamY;
             double dz = cameraPos.z - this.xeno$lastResortCamZ;
             if (dx * dx + dy * dy + dz * dz < 0.0625) {
-                ci.cancel();
                 return;
             }
         }
@@ -129,21 +144,37 @@ public abstract class XenoLevelRendererMixin {
         this.xeno$lastResortCamZ = cameraPos.z;
         this.xeno$lastResortVisCount = visCount;
         this.xeno$lastResortNearCount = nearCount;
+
+        BlockPos cameraBlockPos = BlockPos.containing(cameraPos);
+        boolean blockPosChanged = !cameraBlockPos.equals(this.lastTranslucentSortBlockPos);
+        TranslucencyPointOfView pointOfView = new TranslucencyPointOfView();
+        for (SectionRenderDispatcher.RenderSection section : this.nearbyVisibleSections) {
+            this.scheduleResort(section, pointOfView, cameraPos, blockPosChanged, true);
+        }
+        this.translucencyResortIterationIndex %= visCount;
+        int iterations = Math.max(visCount / 8, 15);
+        while (iterations-- > 0) {
+            int idx = (this.translucencyResortIterationIndex++) % visCount;
+            this.scheduleResort(this.visibleSections.get(idx), pointOfView, cameraPos, blockPosChanged, false);
+        }
+        this.lastTranslucentSortBlockPos = cameraBlockPos;
     }
 
-    @Inject(method = "scheduleResort", at = @At("HEAD"), cancellable = true)
-    private void xeno$skipCoplanarTranslucentResort(
+    /**
+     * @author ExodusCoder9
+     * @reason scheduleResort
+     */
+    @Overwrite
+    private void scheduleResort(
             SectionRenderDispatcher.RenderSection section,
             TranslucencyPointOfView pointOfView,
             Vec3 cameraPos,
             boolean blockPosChanged,
-            boolean isNearby,
-            CallbackInfo ci
+            boolean isNearby
     ) {
         SectionMesh mesh = section.getSectionMesh();
         if (mesh instanceof XenoCompiledSectionMeshExtension ext) {
             if (!ext.xeno$needsTranslucentResort()) {
-                ci.cancel();
                 return;
             }
             long sectionNode = section.getSectionNode();
@@ -151,7 +182,6 @@ public abstract class XenoLevelRendererMixin {
             double cy = SectionPos.sectionToBlockCoord(SectionPos.y(sectionNode)) + 8.0;
             double cz = SectionPos.sectionToBlockCoord(SectionPos.z(sectionNode)) + 8.0;
             if (!ext.xeno$shouldScheduleResort(cameraPos, cx, cy, cz)) {
-                ci.cancel();
                 return;
             }
             ext.xeno$recordResortPosition(cameraPos);
@@ -159,11 +189,19 @@ public abstract class XenoLevelRendererMixin {
         if (isNearby && blockPosChanged) {
             XenoMeshingCoordinator.recordCurrentSortUpdate();
         }
-    }
-
-    @Inject(method = "scheduleResort", at = @At("RETURN"))
-    private void xeno$clearCurrentSortUpdate(CallbackInfo ci) {
-        XenoMeshingCoordinator.clearCurrentSortUpdate();
+        try {
+            pointOfView.set(cameraPos, section.getSectionNode());
+            boolean differentPov = mesh.isDifferentPointOfView(pointOfView);
+            boolean axisOrNearby = blockPosChanged && (pointOfView.isAxisAligned() || isNearby);
+            if ((axisOrNearby || differentPov)
+                    && !section.transparencyResortingScheduled()
+                    && section.hasTranslucentGeometry()
+                    && !this.gameRenderer.useImprovedTransparency()) {
+                section.resortTransparency();
+            }
+        } finally {
+            XenoMeshingCoordinator.clearCurrentSortUpdate();
+        }
     }
 
     @Inject(method = "compileSections", at = @At("HEAD"))
@@ -175,23 +213,46 @@ public abstract class XenoLevelRendererMixin {
         );
     }
 
-    @WrapOperation(
+    @Redirect(
         method = "compileSections",
         at = @At(
             value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/state/level/SectionUpdateRenderState;region()Lnet/minecraft/client/renderer/chunk/RenderSectionRegion;"
         )
     )
-    private RenderSectionRegion xeno$captureSectionUpdate(
-            SectionUpdateRenderState state,
-            Operation<RenderSectionRegion> original
-    ) {
+    private RenderSectionRegion xeno$captureSectionUpdate(SectionUpdateRenderState state) {
         XenoMeshingCoordinator.recordCurrentSectionUpdate(state.sectionNode(), state.playerChanged());
-        return original.call(state);
+        return state.region();
     }
 
     @Inject(method = "compileSections", at = @At("RETURN"))
     private void xeno$finishCompileSections(CameraRenderState camera, CallbackInfo ci) {
         XenoMeshingCoordinator.finishFrameCompile(this.sectionRenderDispatcher);
+    }
+
+    @Redirect(
+        method = "finalizeGizmoCollection",
+        at = @At(value = "NEW", target = "net/minecraft/client/renderer/gizmos/DrawableGizmoPrimitives", ordinal = 0)
+    )
+    private DrawableGizmoPrimitives xeno$reuseStandardGizmos() {
+        if (this.xeno$standardGizmos == null) {
+            this.xeno$standardGizmos = new DrawableGizmoPrimitives();
+        } else {
+            ((XenoDrawableGizmoPrimitivesExtension) this.xeno$standardGizmos).xeno$reset();
+        }
+        return this.xeno$standardGizmos;
+    }
+
+    @Redirect(
+        method = "finalizeGizmoCollection",
+        at = @At(value = "NEW", target = "net/minecraft/client/renderer/gizmos/DrawableGizmoPrimitives", ordinal = 1)
+    )
+    private DrawableGizmoPrimitives xeno$reuseAlwaysOnTopGizmos() {
+        if (this.xeno$alwaysOnTopGizmos == null) {
+            this.xeno$alwaysOnTopGizmos = new DrawableGizmoPrimitives();
+        } else {
+            ((XenoDrawableGizmoPrimitivesExtension) this.xeno$alwaysOnTopGizmos).xeno$reset();
+        }
+        return this.xeno$alwaysOnTopGizmos;
     }
 }

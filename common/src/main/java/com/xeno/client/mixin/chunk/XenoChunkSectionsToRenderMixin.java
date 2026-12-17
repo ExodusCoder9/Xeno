@@ -59,7 +59,7 @@ public abstract class XenoChunkSectionsToRenderMixin {
 
 	/**
 	 * @author ExodusCoder9
-	 * @reason Delegate chunk layer rendering to XenoChunkRenderer
+	 * @reason renderLayers
 	 */
 	@Overwrite
 	public void renderLayers(
