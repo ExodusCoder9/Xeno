@@ -2,6 +2,7 @@ package com.xeno.client.mixin.chunk;
 
 import com.xeno.client.common.render.chunk.XenoSectionCopyCache;
 import com.xeno.client.common.render.chunk.XenoSectionCopyExtension;
+import com.xeno.client.common.render.chunk.XenoSectionCopyLifecycleExtension;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.chunk.SectionCopy;
 import net.minecraft.world.level.Level;
@@ -36,8 +37,11 @@ public abstract class XenoRenderRegionCacheMixin {
             return cached;
         }
         SectionCopy created = ((XenoRenderRegionCacheMixin) (Object) instance).getSectionDataCopy(level, sectionX, sectionY, sectionZ);
-        if (created != null && ((XenoSectionCopyExtension) created).xeno$getBiomes() != null) {
-            XenoSectionCopyCache.put(level, sectionX, sectionY, sectionZ, created);
+        if (created != null) {
+            ((XenoSectionCopyLifecycleExtension) created).xeno$retain();
+            if (((XenoSectionCopyExtension) created).xeno$getBiomes() != null) {
+                XenoSectionCopyCache.put(level, sectionX, sectionY, sectionZ, created);
+            }
         }
         return created;
     }

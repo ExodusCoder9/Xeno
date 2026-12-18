@@ -37,6 +37,11 @@ import org.jspecify.annotations.Nullable;
 public final class XenoChunkRenderer {
     public static final XenoChunkRenderer INSTANCE = new XenoChunkRenderer();
     public static final XenoSharedQuadIndexBuffer SHARED_INDEX_BUFFER = new XenoSharedQuadIndexBuffer();
+    private static boolean rendering;
+
+    public static boolean isRendering() {
+        return rendering;
+    }
 
     @FunctionalInterface
     public interface RenderInvoker {
@@ -91,20 +96,25 @@ public final class XenoChunkRenderer {
             }
         }
 
-        for (ChunkSectionLayer layer : layers) {
-            renderPass.pushDebugGroup(() -> "Render " + layer.label());
-            renderInvoker.render(
-                layer,
-                renderPass,
-                defaultIndexBuffer,
-                defaultIndexType,
-                wireframe,
-                improvedFog,
-                cloudsInFog,
-                oitStage,
-                checkWaterMask
-            );
-            renderPass.popDebugGroup();
+        rendering = true;
+        try {
+            for (ChunkSectionLayer layer : layers) {
+                renderPass.pushDebugGroup(() -> "Render " + layer.label());
+                renderInvoker.render(
+                    layer,
+                    renderPass,
+                    defaultIndexBuffer,
+                    defaultIndexType,
+                    wireframe,
+                    improvedFog,
+                    cloudsInFog,
+                    oitStage,
+                    checkWaterMask
+                );
+                renderPass.popDebugGroup();
+            }
+        } finally {
+            rendering = false;
         }
     }
 }

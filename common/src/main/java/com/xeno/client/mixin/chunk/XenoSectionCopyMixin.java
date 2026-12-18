@@ -43,7 +43,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Mixin(SectionCopy.class)
@@ -62,7 +62,7 @@ public abstract class XenoSectionCopyMixin implements XenoSectionCopyExtension, 
     private final AtomicInteger xeno$refCount = new AtomicInteger(0);
 
     @Unique
-    private boolean xeno$arraysReturned;
+    private final AtomicBoolean xeno$arraysReturned = new AtomicBoolean(false);
 
     @Redirect(
         method = "<init>",
@@ -125,8 +125,7 @@ public abstract class XenoSectionCopyMixin implements XenoSectionCopyExtension, 
 
     @Override
     public void xeno$release() {
-        if (this.xeno$refCount.decrementAndGet() <= 0 && !this.xeno$arraysReturned) {
-            this.xeno$arraysReturned = true;
+        if (this.xeno$refCount.decrementAndGet() <= 0 && this.xeno$arraysReturned.compareAndSet(false, true)) {
             if (this.section != null && this.section.data.storage() instanceof SimpleBitStorage bs) {
                 XenoLongArrayPool.release(bs.getRaw());
             }

@@ -1,6 +1,9 @@
 package com.xeno.client.mixin.render;
 
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import com.xeno.client.common.render.XenoChunkRenderer;
+import org.objectweb.asm.Opcodes;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
@@ -22,6 +25,19 @@ import java.util.Objects;
 
 @Mixin(targets = "com.mojang.renderpearl.frontend.FrontendRenderPass")
 public abstract class XenoFrontendRenderPassMixin {
+    @Redirect(
+        method = "validateDraw",
+        at = @At(
+            value = "FIELD",
+            target = "Lcom/mojang/renderpearl/frontend/FrontendGpuDevice;strictValidation:Z",
+            opcode = Opcodes.GETFIELD
+        ),
+        remap = false,
+        require = 0
+    )
+    private boolean xeno$bypassStrictValidationForTerrain(FrontendGpuDevice device) {
+        return !XenoChunkRenderer.isRendering() && device.strictValidation;
+    }
 
     @Unique
     private static final HashMap<String, Object> XENO$DUMMY_UNIFORMS = new HashMap<>(0);

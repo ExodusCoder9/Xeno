@@ -122,6 +122,10 @@ public abstract class XenoLevelRendererMixin {
         this.xeno$lastResortNearCount = -1;
     }
 
+    /**
+     * @author ExodusCoder9
+     * @reason scheduleTranslucentSectionResort(
+     */
     @Overwrite
     private void scheduleTranslucentSectionResort(Vec3 cameraPos) {
         if (this.gameRenderer.useImprovedTransparency() || this.visibleSections.isEmpty()) {

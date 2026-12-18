@@ -177,7 +177,8 @@ public abstract class XenoSectionRenderDispatcherMixin implements XenoStagingAcc
 
     @Redirect(
         method = "schedule",
-        at = @At(value = "INVOKE", target = "Lnet/minecraft/TracingExecutor;execute(Ljava/lang/Runnable;)V")
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/TracingExecutor;execute(Ljava/lang/Runnable;)V"),
+        require = 0
     )
     private void xeno$throttleScheduleWakeup(
             TracingExecutor executor,

@@ -94,7 +94,11 @@ public final class XenoSectionCopyCache {
         Long2ObjectOpenHashMap<SectionCopy> map = SHARDS[stripe];
         long stamp = lock.readLock();
         try {
-            return map.get(key);
+            SectionCopy copy = map.get(key);
+            if (copy != null) {
+                ((XenoSectionCopyLifecycleExtension) copy).xeno$retain();
+            }
+            return copy;
         } finally {
             lock.unlockRead(stamp);
         }

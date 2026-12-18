@@ -42,23 +42,26 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mixin(SectionOcclusionGraph.class)
 public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGraphExtension {
-    @Shadow
-    private boolean needsFullUpdate;
-
     @Shadow
     private @Nullable ViewArea viewArea;
 
     @Shadow
     @Final
     private AtomicBoolean needsFrustumUpdate;
+
+    @Unique
+    private static final CompletableFuture<Void> XENO$COMPLETED_FUTURE = CompletableFuture.completedFuture(null);
 
     @Unique
     private @Nullable XenoOcclusionCuller xeno$culler;
@@ -121,19 +124,32 @@ public abstract class XenoSectionOcclusionGraphMixin implements XenoOcclusionGra
         return Objects.requireNonNull(this.xeno$culler).getExpectedChunks();
     }
 
-    /**
-     * @author ExodusCoder9
-     * @reason scheduleFullUpdate
-     */
-    @Overwrite
-    private void scheduleFullUpdate(CameraRenderState camera) {
+    @Redirect(
+        method = "scheduleFullUpdate",
+        at = @At(value = "INVOKE", target = "Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;clone()Lit/unimi/dsi/fastutil/longs/LongOpenHashSet;")
+    )
+    private @Nullable LongOpenHashSet xeno$skipScheduleFullUpdateSetClone(LongOpenHashSet set) {
+        return null;
+    }
+
+    @Redirect(
+        method = "scheduleFullUpdate",
+        at = @At(
+            value = "INVOKE",
+            target = "Ljava/util/concurrent/CompletableFuture;runAsync(Ljava/lang/Runnable;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;"
+        )
+    )
+    private CompletableFuture<Void> xeno$scheduleFullUpdate(
+            Runnable runnable,
+            Executor executor,
+            CameraRenderState camera
+    ) {
         this.xeno$ensureInit();
-        this.needsFullUpdate = false;
         ViewArea va = this.viewArea;
-        if (va == null) {
-            return;
+        if (va != null) {
+            Objects.requireNonNull(this.xeno$culler).scheduleFullUpdate(va, camera.pos, camera.smartCull);
         }
-        Objects.requireNonNull(this.xeno$culler).scheduleFullUpdate(va, camera.pos, camera.smartCull);
+        return XENO$COMPLETED_FUTURE;
     }
 
     /**
