@@ -29,6 +29,7 @@ import com.mojang.renderpearl.api.device.DeviceLimits;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.xeno.client.common.memory.MemoryAccess;
+import com.xeno.client.common.render.XenoDriverWorkarounds;
 import com.xeno.client.common.render.XenoRenderPipelines;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -36,6 +37,7 @@ import net.minecraft.client.renderer.oit.OitStage;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
+import org.lwjgl.opengl.GL33C;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -136,7 +138,8 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
         int maxBatchDraws = switch (this.backend) {
             case VK_MULTIDRAW -> Math.max(1, limits.maxMultiDrawDirectInterleavedDrawCount());
             case VK_INDIRECT -> Math.max(1, limits.maxDrawIndirectDrawCount());
-            case GL_MULTIDRAW, VANILLA_FALLBACK -> Integer.MAX_VALUE;
+            case GL_MULTIDRAW -> XenoDriverWorkarounds.getGlMultiDrawBatchLimit();
+            case VANILLA_FALLBACK -> Integer.MAX_VALUE;
         };
 
         MemoryAccess.putInt(PUSH_ADDR + 4L, 0);
@@ -203,16 +206,28 @@ public final class XenoChunkSectionsToRender extends ChunkSectionsToRender {
                 if (this.glPtrsView == null || this.glCountsView == null || this.glBaseVertsView == null || this.sectionDataSlice == null) {
                     return;
                 }
+                boolean flushBeforeBatch = XenoDriverWorkarounds.getHardwareInfo().hasMesaMultiDrawIdSplitBug();
                 // RenderPearl's OpenGl backend uses glTexBuffer (ignoring slice.offset()), so offset the draw index on CPU.
                 int sectionDrawOffset = (int) (this.sectionDataSlice.offset() >> 5);
-                MemoryAccess.putInt(PUSH_ADDR, baseDraw + sectionDrawOffset);
-                PUSH_BUF.position(0);
-                renderPass.pushConstants(PUSH_BUF);
+                while (remaining > 0) {
+                    if (flushBeforeBatch && remaining > 1) {
+                        // Drain Mesa's u_threaded_context batch so tc_draw_multi cannot split and drop drawid_offset.
+                        GL33C.glFlush();
+                    }
+                    int batch = Math.min(remaining, maxBatchDraws);
+                    int drawStart = baseDraw + offset;
+                    MemoryAccess.putInt(PUSH_ADDR, drawStart + sectionDrawOffset);
+                    PUSH_BUF.position(0);
+                    renderPass.pushConstants(PUSH_BUF);
 
-                this.glPtrsView.limit(baseDraw + remaining).position(baseDraw);
-                this.glCountsView.limit(baseDraw + remaining).position(baseDraw);
-                this.glBaseVertsView.limit(baseDraw + remaining).position(baseDraw);
-                renderPass.multiDrawIndexed(this.glPtrsView, this.glCountsView, this.glBaseVertsView, remaining);
+                    this.glPtrsView.limit(drawStart + batch).position(drawStart);
+                    this.glCountsView.limit(drawStart + batch).position(drawStart);
+                    this.glBaseVertsView.limit(drawStart + batch).position(drawStart);
+                    renderPass.multiDrawIndexed(this.glPtrsView, this.glCountsView, this.glBaseVertsView, batch);
+
+                    offset += batch;
+                    remaining -= batch;
+                }
             }
             case VK_INDIRECT -> {
                 if (this.indirectCmdSlice == null) {

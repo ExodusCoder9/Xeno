@@ -337,5 +337,10 @@ public final class XenoBranchlessFrustum {
         out[22] = this.p4_nz;
         out[23] = this.p4_chunkD;
         out[24] = this.p4_absNy;
+        out[25] = this.p5_nx;
+        out[26] = this.p5_ny;
+        out[27] = this.p5_nz;
+        out[28] = this.p5_chunkD;
+        out[29] = this.p5_absNy;
     }
 }

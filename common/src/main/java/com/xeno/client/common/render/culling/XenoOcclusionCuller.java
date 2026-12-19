@@ -65,16 +65,18 @@ public final class XenoOcclusionCuller {
     private static final int[] DIR_DZ = {0, 0, -1, 1, 0, 0};
 
     private static final long[] SINGLE_FULL_MASK = {XenoDirectionalVisGraph.FULL_VISIBILITY_MASK};
-    private static final long SYNC_WAIT_BUDGET_NS = 2_000_000L;
+    private static final long SYNC_WAIT_BUDGET_NS = 4_000_000L;
 
     private static volatile double avgFullBfsMs = 0.0;
     private static volatile double avgFrustumMs = 0.0;
     private static volatile @Nullable XenoOcclusionCuller activeInstance;
 
     private final AtomicReference<@Nullable XenoOcclusionSnapshot> activeSnapshot = new AtomicReference<>();
+    private volatile @Nullable XenoOcclusionSnapshot renderReadingSnapshot;
     private final Object publishSignal = new Object();
     private final XenoOcclusionSnapshot snapshotA = new XenoOcclusionSnapshot();
     private final XenoOcclusionSnapshot snapshotB = new XenoOcclusionSnapshot();
+    private final XenoOcclusionSnapshot snapshotC = new XenoOcclusionSnapshot();
     private final XenoOcclusionSnapshot workerScratch = new XenoOcclusionSnapshot();
 
     private final XenoOffHeapLongSet workerLoadedChunks = new XenoOffHeapLongSet(256);
@@ -98,7 +100,7 @@ public final class XenoOcclusionCuller {
     private final XenoOffHeapLongList deltaRemovedEmpty = new XenoOffHeapLongList(128);
     private volatile boolean resetWorkerSets = false;
 
-    private final float[] frustumPlanes = new float[25];
+    private final float[] frustumPlanes = new float[30];
     private byte[] columnStates = new byte[0];
     private float[] columnBases = new float[0];
     private final AtomicBoolean needsFrustumUpdate;
@@ -203,6 +205,7 @@ public final class XenoOcclusionCuller {
             if (viewArea != null) {
                 initSnapshotForViewArea(this.snapshotA, viewArea);
                 initSnapshotForViewArea(this.snapshotB, viewArea);
+                initSnapshotForViewArea(this.snapshotC, viewArea);
                 initSnapshotForViewArea(this.workerScratch, viewArea);
                 activeInstance = this;
             } else if (activeInstance == this) {
@@ -367,10 +370,21 @@ public final class XenoOcclusionCuller {
         return snap;
     }
 
+    private XenoOcclusionSnapshot acquireWritableSnapshot(@Nullable XenoOcclusionSnapshot active) {
+        XenoOcclusionSnapshot reading = this.renderReadingSnapshot;
+        if (this.snapshotA != active && this.snapshotA != reading) {
+            return this.snapshotA;
+        }
+        if (this.snapshotB != active && this.snapshotB != reading) {
+            return this.snapshotB;
+        }
+        return this.snapshotC;
+    }
+
     private void ensureColumnCache(int colCount) {
         if (this.columnStates.length < colCount) {
             this.columnStates = new byte[colCount];
-            this.columnBases = new float[colCount * 5];
+            this.columnBases = new float[colCount * 6];
         } else {
             Arrays.fill(this.columnStates, 0, colCount, (byte) 0);
         }
@@ -387,6 +401,8 @@ public final class XenoOcclusionCuller {
         if (snap == null) {
             return;
         }
+        this.renderReadingSnapshot = snap;
+        try {
         long startNs = System.nanoTime();
 
         float[] planes = this.frustumPlanes;
@@ -397,6 +413,7 @@ public final class XenoOcclusionCuller {
         final float p2nx = planes[10], p2ny = planes[11], p2nz = planes[12], p2cd = planes[13], p2ay = planes[14];
         final float p3nx = planes[15], p3ny = planes[16], p3nz = planes[17], p3cd = planes[18], p3ay = planes[19];
         final float p4nx = planes[20], p4ny = planes[21], p4nz = planes[22], p4cd = planes[23], p4ay = planes[24];
+        final float p5nx = planes[25], p5ny = planes[26], p5nz = planes[27], p5cd = planes[28], p5ay = planes[29];
 
         final double camX = frustum.getCamX();
         final double camY = frustum.getCamY();
@@ -445,9 +462,6 @@ public final class XenoOcclusionCuller {
 
         for (int i = 0; i < treeCount; i++) {
             int idx = treeIndices[i];
-            if ((secFlags[idx] & 2) != 0) {
-                continue;
-            }
             SectionRenderDispatcher.RenderSection sec = byIdx[idx];
             if (sec == null) {
                 continue;
@@ -466,19 +480,39 @@ public final class XenoOcclusionCuller {
                 float v2 = Math.fma(p2nx, rx, Math.fma(p2ny, ry, Math.fma(p2nz, rz, p2cd)));
                 float v3 = Math.fma(p3nx, rx, Math.fma(p3ny, ry, Math.fma(p3nz, rz, p3cd)));
                 float v4 = Math.fma(p4nx, rx, Math.fma(p4ny, ry, Math.fma(p4nz, rz, p4cd)));
+                float v5 = Math.fma(p5nx, rx, Math.fma(p5ny, ry, Math.fma(p5nz, rz, p5cd)));
                 int signBits = Float.floatToRawIntBits(v0)
                         | Float.floatToRawIntBits(v1)
                         | Float.floatToRawIntBits(v2)
                         | Float.floatToRawIntBits(v3)
-                        | Float.floatToRawIntBits(v4);
+                        | Float.floatToRawIntBits(v4)
+                        | Float.floatToRawIntBits(v5);
                 if (signBits >= 0) {
-                    visibleSections.add(sec);
-                    if (nearbyCX > (bx - nearbyMargin) && nearbyCX < (bx + 16 + nearbyMargin)
-                            && nearbyCY > (by - nearbyMargin) && nearbyCY < (by + 16 + nearbyMargin)
-                            && nearbyCZ > (bz - nearbyMargin) && nearbyCZ < (bz + 16 + nearbyMargin)) {
-                        nearbyVisibleSections.add(sec);
+                    boolean fogVisible = true;
+                    if (useFogCull) {
+                        double fdx = nearestToZero(bx - camX, bx + 16.0 - camX);
+                        double fdz = nearestToZero(bz - camZ, bz + 16.0 - camZ);
+                        double fDistSq = fdx * fdx + fdz * fdz;
+                        if (fogSpherical) {
+                            double fdy = nearestToZero(by - camY, by + 16.0 - camY);
+                            fDistSq += fdy * fdy;
+                        }
+                        if (fDistSq > fogLimitSq) {
+                            fogVisible = false;
+                        }
+                    }
+                    if (fogVisible) {
+                        visibleSections.add(sec);
+                        if (nearbyCX > (bx - nearbyMargin) && nearbyCX < (bx + 16 + nearbyMargin)
+                                && nearbyCY > (by - nearbyMargin) && nearbyCY < (by + 16 + nearbyMargin)
+                                && nearbyCZ > (bz - nearbyMargin) && nearbyCZ < (bz + 16 + nearbyMargin)) {
+                            nearbyVisibleSections.add(sec);
+                        }
                     }
                 }
+                continue;
+            }
+            if ((secFlags[idx] & 2) != 0) {
                 continue;
             }
 
@@ -501,18 +535,20 @@ public final class XenoOcclusionCuller {
             } else if (colState == 2) {
                 inFrustum = true;
             } else if (colState == 3) {
-                int colBase5 = colIdx * 5;
+                int colBase6 = colIdx * 6;
                 float ry = (float) ((by + 8.0) - camY);
-                float v0 = Math.fma(p0ny, ry, colBases[colBase5]);
-                float v1 = Math.fma(p1ny, ry, colBases[colBase5 + 1]);
-                float v2 = Math.fma(p2ny, ry, colBases[colBase5 + 2]);
-                float v3 = Math.fma(p3ny, ry, colBases[colBase5 + 3]);
-                float v4 = Math.fma(p4ny, ry, colBases[colBase5 + 4]);
+                float v0 = Math.fma(p0ny, ry, colBases[colBase6]);
+                float v1 = Math.fma(p1ny, ry, colBases[colBase6 + 1]);
+                float v2 = Math.fma(p2ny, ry, colBases[colBase6 + 2]);
+                float v3 = Math.fma(p3ny, ry, colBases[colBase6 + 3]);
+                float v4 = Math.fma(p4ny, ry, colBases[colBase6 + 4]);
+                float v5 = Math.fma(p5ny, ry, colBases[colBase6 + 5]);
                 inFrustum = (Float.floatToRawIntBits(v0)
                         | Float.floatToRawIntBits(v1)
                         | Float.floatToRawIntBits(v2)
                         | Float.floatToRawIntBits(v3)
-                        | Float.floatToRawIntBits(v4)) >= 0;
+                        | Float.floatToRawIntBits(v4)
+                        | Float.floatToRawIntBits(v5)) >= 0;
             } else {
                 float rx = (float) ((bx + 8.0) - camX);
                 float rz = (float) ((bz + 8.0) - camZ);
@@ -521,18 +557,21 @@ public final class XenoOcclusionCuller {
                 float b2 = Math.fma(p2nx, rx, Math.fma(p2nz, rz, p2cd));
                 float b3 = Math.fma(p3nx, rx, Math.fma(p3nz, rz, p3cd));
                 float b4 = Math.fma(p4nx, rx, Math.fma(p4nz, rz, p4cd));
+                float b5 = Math.fma(p5nx, rx, Math.fma(p5nz, rz, p5cd));
 
                 float d0 = Math.fma(p0ny, ryCol, b0);
                 float d1 = Math.fma(p1ny, ryCol, b1);
                 float d2 = Math.fma(p2ny, ryCol, b2);
                 float d3 = Math.fma(p3ny, ryCol, b3);
                 float d4 = Math.fma(p4ny, ryCol, b4);
+                float d5 = Math.fma(p5ny, ryCol, b5);
 
                 int outsideBits = Float.floatToRawIntBits(Math.fma(extraY, p0ay, d0))
                         | Float.floatToRawIntBits(Math.fma(extraY, p1ay, d1))
                         | Float.floatToRawIntBits(Math.fma(extraY, p2ay, d2))
                         | Float.floatToRawIntBits(Math.fma(extraY, p3ay, d3))
-                        | Float.floatToRawIntBits(Math.fma(extraY, p4ay, d4));
+                        | Float.floatToRawIntBits(Math.fma(extraY, p4ay, d4))
+                        | Float.floatToRawIntBits(Math.fma(extraY, p5ay, d5));
                 if (outsideBits < 0) {
                     colStates[colIdx] = 1;
                     continue;
@@ -542,18 +581,20 @@ public final class XenoOcclusionCuller {
                         | Float.floatToRawIntBits(Math.fma(negExtraY, p1ay, d1))
                         | Float.floatToRawIntBits(Math.fma(negExtraY, p2ay, d2))
                         | Float.floatToRawIntBits(Math.fma(negExtraY, p3ay, d3))
-                        | Float.floatToRawIntBits(Math.fma(negExtraY, p4ay, d4));
+                        | Float.floatToRawIntBits(Math.fma(negExtraY, p4ay, d4))
+                        | Float.floatToRawIntBits(Math.fma(negExtraY, p5ay, d5));
                 if (insideBits >= 0) {
                     colStates[colIdx] = 2;
                     inFrustum = true;
                 } else {
                     colStates[colIdx] = 3;
-                    int colBase5 = colIdx * 5;
-                    colBases[colBase5] = b0;
-                    colBases[colBase5 + 1] = b1;
-                    colBases[colBase5 + 2] = b2;
-                    colBases[colBase5 + 3] = b3;
-                    colBases[colBase5 + 4] = b4;
+                    int colBase6 = colIdx * 6;
+                    colBases[colBase6] = b0;
+                    colBases[colBase6 + 1] = b1;
+                    colBases[colBase6 + 2] = b2;
+                    colBases[colBase6 + 3] = b3;
+                    colBases[colBase6 + 4] = b4;
+                    colBases[colBase6 + 5] = b5;
 
                     float ry = (float) ((by + 8.0) - camY);
                     float v0 = Math.fma(p0ny, ry, b0);
@@ -561,11 +602,13 @@ public final class XenoOcclusionCuller {
                     float v2 = Math.fma(p2ny, ry, b2);
                     float v3 = Math.fma(p3ny, ry, b3);
                     float v4 = Math.fma(p4ny, ry, b4);
+                    float v5 = Math.fma(p5ny, ry, b5);
                     inFrustum = (Float.floatToRawIntBits(v0)
                             | Float.floatToRawIntBits(v1)
                             | Float.floatToRawIntBits(v2)
                             | Float.floatToRawIntBits(v3)
-                            | Float.floatToRawIntBits(v4)) >= 0;
+                            | Float.floatToRawIntBits(v4)
+                            | Float.floatToRawIntBits(v5)) >= 0;
                 }
             }
 
@@ -596,9 +639,6 @@ public final class XenoOcclusionCuller {
         final int[] extraIndices = snap.nearbyExtraIndices;
         for (int i = 0; i < extraCount; i++) {
             int idx = extraIndices[i];
-            if ((secFlags[idx] & 2) != 0) {
-                continue;
-            }
             SectionRenderDispatcher.RenderSection sec = byIdx[idx];
             if (sec == null) {
                 continue;
@@ -610,6 +650,9 @@ public final class XenoOcclusionCuller {
                 by = SectionPos.sectionToBlockCoord(SectionPos.y(liveNode)) + 8.0 - camY;
                 bz = SectionPos.sectionToBlockCoord(SectionPos.z(liveNode)) + 8.0 - camZ;
             } else {
+                if ((secFlags[idx] & 2) != 0) {
+                    continue;
+                }
                 int cBase = idx * 3;
                 bx = (secCoords[cBase] << 4) + 8.0 - camX;
                 by = (secCoords[cBase + 1] << 4) + 8.0 - camY;
@@ -622,6 +665,9 @@ public final class XenoOcclusionCuller {
         }
 
         recordFrustumCullNs(System.nanoTime() - startNs);
+        } finally {
+            this.renderReadingSnapshot = null;
+        }
     }
 
     private void workerLoop() {
@@ -701,7 +747,7 @@ public final class XenoOcclusionCuller {
         this.workerNonEmptySeeds.clear();
 
         XenoOcclusionSnapshot active = this.activeSnapshot.get();
-        XenoOcclusionSnapshot target = (active == this.snapshotA) ? this.snapshotB : this.snapshotA;
+        XenoOcclusionSnapshot target = this.acquireWritableSnapshot(active);
 
         if (target.totalSections != req.totalSections || target.sectionsByIndex.length < req.totalSections) {
             initSnapshotForViewArea(target, req.viewArea);
@@ -887,11 +933,14 @@ public final class XenoOcclusionCuller {
             int prevWideCount = work.wideTreeCount;
             int prevRegCount = work.regularTreeCount;
             int prevExtraCount = work.nearbyExtraCount;
-            BlockPos camBlockPos = BlockPos.containing(req.camX, req.camY, req.camZ);
-            int camSX = SectionPos.blockToSectionCoord(camBlockPos.getX());
-            int camSY = SectionPos.blockToSectionCoord(camBlockPos.getY());
-            int camSZ = SectionPos.blockToSectionCoord(camBlockPos.getZ());
-            boolean camInBounds = camSY >= work.minSectionY && camSY <= work.maxSectionY;
+            int camSX = work.bfsCamSX;
+            int camSY = work.bfsCamSY;
+            int camSZ = work.bfsCamSZ;
+            boolean camInBounds = !isOutsideBounds(
+                    camSX, camSY, camSZ,
+                    work.storageCenterX, work.storageCenterZ,
+                    work.radius, work.minSectionY, work.maxSectionY
+            );
             boolean completed = runBfs(
                     work,
                     camSX, camSY, camSZ,
@@ -913,7 +962,7 @@ public final class XenoOcclusionCuller {
             markEmptySections(work);
             rebuildWaitingByChunk(work);
 
-            XenoOcclusionSnapshot target = (active == this.snapshotA) ? this.snapshotB : this.snapshotA;
+            XenoOcclusionSnapshot target = this.acquireWritableSnapshot(active);
             target.copyPublishedFrom(work);
             this.activeSnapshot.set(target);
 
@@ -1204,7 +1253,7 @@ public final class XenoOcclusionCuller {
                         }
                         if (smartCull && camInBounds) {
                             long prevAng = allowedAngles[nbrIdx];
-                            long mergedAng = parallelUnsignedMinMax(nextAngles, prevAng);
+                            long mergedAng = prevReg == 0 ? nextAngles : parallelUnsignedMinMax(nextAngles, prevAng);
                             if (mergedAng != prevAng) {
                                 allowedAngles[nbrIdx] = mergedAng;
                                 changed = true;
@@ -1393,11 +1442,14 @@ public final class XenoOcclusionCuller {
     private static void markEmptySections(XenoOcclusionSnapshot snap) {
         int emptyCount = snap.emptyCount;
         int[] emptyIndices = snap.emptyIndices;
+        long[] secNodes = snap.secNodes;
         SectionRenderDispatcher.RenderSection[] byIdx = snap.sectionsByIndex;
         for (int i = 0; i < emptyCount; i++) {
             int idx = emptyIndices[i];
             SectionRenderDispatcher.RenderSection sec = byIdx[idx];
-            if (sec != null && sec.sectionMesh.compareAndSet(CompiledSectionMesh.UNCOMPILED, CompiledSectionMesh.EMPTY)) {
+            if (sec != null
+                    && sec.getSectionNode() == secNodes[idx]
+                    && sec.sectionMesh.compareAndSet(CompiledSectionMesh.UNCOMPILED, CompiledSectionMesh.EMPTY)) {
                 sec.updateUploadTime();
             }
         }
@@ -1406,14 +1458,10 @@ public final class XenoOcclusionCuller {
     private static void rebuildWaitingByChunk(XenoOcclusionSnapshot snap) {
         int waitCount = snap.waitingCount;
         int[] waitingIndices = snap.waitingIndices;
-        SectionRenderDispatcher.RenderSection[] byIdx = snap.sectionsByIndex;
+        long[] secNodes = snap.secNodes;
         for (int i = 0; i < waitCount; i++) {
             int idx = waitingIndices[i];
-            SectionRenderDispatcher.RenderSection sec = byIdx[idx];
-            if (sec == null) {
-                continue;
-            }
-            long chunkLong = ChunkPos.fromSectionNode(sec.getSectionNode());
+            long chunkLong = ChunkPos.fromSectionNode(secNodes[idx]);
             IntArrayList list = snap.waitingByChunk.get(chunkLong);
             if (list == null) {
                 list = new IntArrayList(4);
